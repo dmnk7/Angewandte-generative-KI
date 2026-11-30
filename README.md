@@ -12,11 +12,11 @@ Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverw
 * Quellenverweise
 * Benutzeroberfläche (GUI)
 * Dokumenten-Management
+* Mails lesen -> Mailserver zum forwarden
 
 ### Optimalversion (Nice-to-have)
 
 * Kalender auslesen
-* Mails lesen
 * Kontakte lesen
 * Externe API als Experte
 * CLI
@@ -33,3 +33,9 @@ Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverw
 | 7      | Finale Zusammenführung (evtl. Zusatzfeature) | Alle             | Woche 4 | Open        |
 | 8      | Präsentation, Doku, Evaluation               | Alle             | Woche 5 | Open        |
 
+### Doku & Evaulation
+
+* Doku: Kurz, wenig technisch (minimal), Sinn des Projekts & Arbeitsverteilung ist wichtig
+* Evaluation: Kein Bericht nur in der Präsi erwähnen, Nutzerstudie oder LLM as Judge, Zeigen, dass Projekt funktioniert 
+
+**möglichst viel von Nice to Have umsetzen**
