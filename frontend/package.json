@@ -1,0 +1,27 @@
+{
+  "name": "lokalassistent-gui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "GUI-Prototyp fuer den lokalen KI-Assistenten zur Dokumentenverwaltung",
+  "scripts": {
+    "dev": "vite",
+    "dev:clean": "vite --force",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.0",
+    "vite": "^8.4.0"
+  }
+}

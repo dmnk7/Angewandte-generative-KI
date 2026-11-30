@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from 'react'
+import { Ban, ChevronLeft, ChevronRight, FolderInput, Minus, Plus, RefreshCw } from 'lucide-react'
+import type { DocumentItem, DocumentPage, ViewerTarget } from '../types'
+import { cn, formatDate, formatSize } from '../lib/utils'
+import { kindLabel } from './DocumentIcon'
+import { Badge } from './ui/Badge'
+
+interface DocumentViewerProps {
+  document: DocumentItem
+  target: ViewerTarget | null
+  onClose: () => void
+  onToast: (title: string, description?: string) => void
+}
+
+const ZOOM_STEPS = [0.9, 1, 1.15, 1.3]
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim()
+}
+
+function findHighlight(page: DocumentPage | undefined, snippet: string | undefined): number {
+  if (!page || !snippet) {
+    return -1
+  }
+
+  const needle = normalize(snippet).slice(0, 60)
+  const exact = page.paragraphs.findIndex((paragraph) => normalize(paragraph).includes(needle))
+  if (exact >= 0) {
+    return exact
+  }
+
+  const words = new Set(normalize(snippet).split(' ').filter((word) => word.length > 4))
+  let bestIndex = -1
+  let bestScore = 0
+
+  page.paragraphs.forEach((paragraph, index) => {
+    const score = normalize(paragraph)
+      .split(' ')
+      .filter((word) => words.has(word)).length
+    if (score > bestScore) {
+      bestScore = score
+      bestIndex = index
+    }
+  })
+
+  return bestScore >= 2 ? bestIndex : -1
+}
+
+export function DocumentViewer({ document, target, onClose, onToast }: DocumentViewerProps) {
+  const totalPages = document.pageText.length
+  const [page, setPage] = useState(target?.page ?? 1)
+  const [zoomIndex, setZoomIndex] = useState(1)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const highlightRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (target && target.docId === document.id) {
+      setPage(target.page)
+    }
+  }, [target, document.id])
+
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container) {
+      return
+    }
+    const highlight = highlightRef.current
+    if (highlight) {
+      container.scrollTop = Math.max(0, highlight.offsetTop - container.clientHeight / 3)
+    } else {
+      container.scrollTop = 0
+    }
+  }, [page, document.id, target?.snippet])
+
+  const currentPage = document.pageText[page - 1]
+  const highlightIndex = findHighlight(currentPage, target?.snippet)
+  const zoom = ZOOM_STEPS[zoomIndex]
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11.5px] text-ink-muted transition-colors hover:bg-raised hover:text-ink"
+        >
+          <ChevronLeft size={13} />
+          Zurück
+        </button>
+
+        <div className="ml-auto flex items-center gap-0.5">
+          <IconAction
+            label="Im Ordner zeigen"
+            icon={<FolderInput size={13} />}
+            onClick={() => onToast('Im Dateimanager geöffnet', `${document.folder} wird angezeigt.`)}
+          />
+          <IconAction
+            label="Neu indexieren"
+            icon={<RefreshCw size={13} />}
+            onClick={() => onToast('Neu indexiert', `${document.name} wurde erneut eingelesen.`)}
+          />
+          <IconAction
+            label="Vom Index ausschließen"
+            icon={<Ban size={13} />}
+            onClick={() => onToast('Vom Index ausgeschlossen', `${document.name} bleibt auf der Festplatte.`)}
+          />
+        </div>
+      </div>
+
+      <div className="shrink-0 border-b border-line px-3 py-2">
+        <h2 className="truncate text-[12px] font-medium text-ink">{document.name}</h2>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink-faint">
+          <Badge tone="neutral">{kindLabel(document.kind)}</Badge>
+          {document.status === 'excluded' ? <Badge tone="warn">ausgeschlossen</Badge> : null}
+          <span className="truncate">{document.folder.replaceAll('/', ' / ')}</span>
+          <span>,</span>
+          <span>{formatDate(document.modified)}</span>
+          <span>,</span>
+          <span>{formatSize(document.sizeKb)}</span>
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-y-auto bg-canvas p-3">
+        {totalPages === 0 ? (
+          <div className="mt-8 rounded-xl border border-warn/30 bg-warn/10 p-3">
+            <p className="text-[11.5px] leading-relaxed text-warn">
+              Für diese Datei liegt kein extrahierter Text vor. Sie ist vom Index ausgeschlossen und erscheint in
+              keiner Antwort.
+            </p>
+          </div>
+        ) : (
+          <article
+            className="mx-auto max-w-[44rem] rounded-sm bg-white px-8 py-9 text-neutral-900 shadow-[0_1px_4px_rgba(0,0,0,0.3)]"
+            style={{ fontSize: `${13 * zoom}px` }}
+          >
+            <p className="mb-5 text-[0.72em] text-neutral-500">
+              {document.folder.replaceAll('/', ' / ')}
+            </p>
+
+            {currentPage?.heading ? (
+              <h3 className="mb-3 font-serif text-[1.22em] font-semibold leading-snug text-neutral-900">
+                {currentPage.heading}
+              </h3>
+            ) : null}
+
+            <div className="space-y-3 font-serif leading-[1.75] text-neutral-800">
+              {currentPage?.paragraphs.map((paragraph, index) =>
+                index === highlightIndex ? (
+                  <p key={index}>
+                    <mark
+                      ref={highlightRef as React.RefObject<HTMLElement>}
+                      className="rounded-[2px] bg-[#ffe58a] px-0.5 py-0.5 text-neutral-900"
+                    >
+                      {paragraph}
+                    </mark>
+                  </p>
+                ) : (
+                  <p key={index}>{paragraph}</p>
+                ),
+              )}
+            </div>
+
+            <div className="mt-10 border-t border-neutral-200 pt-2 text-center text-[0.68em] text-neutral-500">
+              Seite {page} von {totalPages}
+            </div>
+          </article>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-2 py-1.5">
+        <div className="flex items-center gap-0.5">
+          <IconAction
+            label="Vorherige Seite"
+            icon={<ChevronLeft size={13} />}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            disabled={page <= 1 || totalPages === 0}
+          />
+          <span className="px-1 text-[10.5px] tabular-nums text-ink-muted">
+            {totalPages === 0 ? 'keine Seiten' : `${page} / ${totalPages}`}
+          </span>
+          <IconAction
+            label="Nächste Seite"
+            icon={<ChevronRight size={13} />}
+            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            disabled={page >= totalPages || totalPages === 0}
+          />
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          <IconAction
+            label="Verkleinern"
+            icon={<Minus size={12} />}
+            onClick={() => setZoomIndex((current) => Math.max(0, current - 1))}
+            disabled={zoomIndex === 0}
+          />
+          <span className="w-9 text-center text-[10.5px] tabular-nums text-ink-muted">
+            {Math.round(zoom * 100)} %
+          </span>
+          <IconAction
+            label="Vergrößern"
+            icon={<Plus size={12} />}
+            onClick={() => setZoomIndex((current) => Math.min(ZOOM_STEPS.length - 1, current + 1))}
+            disabled={zoomIndex === ZOOM_STEPS.length - 1}
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function IconAction({
+  label,
+  icon,
+  onClick,
+  disabled,
+}: {
+  label: string
+  icon: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className={cn(
+        'flex h-6 w-6 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40',
+      )}
+    >
+      {icon}
+    </button>
+  )
+}
