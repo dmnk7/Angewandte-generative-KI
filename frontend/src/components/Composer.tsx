@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, CornerDownRight, LoaderCircle, Paperclip } from 'lucide-react'
+import { ChevronDown, CornerDownRight, FolderOpen, LoaderCircle, Paperclip } from 'lucide-react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { CommandId } from '../lib/commands'
 import { filterCommands } from '../lib/commands'
@@ -13,13 +13,12 @@ export interface ModelOption {
 
 interface ComposerProps {
   value: string
-  scope: string
-  scopeOptions: string[]
+  indexFolder: string
   model: string
   modelOptions: ModelOption[]
   disabled: boolean
   onChange: (value: string) => void
-  onScopeChange: (value: string) => void
+  onPickIndexFolder: () => void
   onModelChange: (value: string) => void
   onSubmit: () => void
   onUpload: (file: File) => void
@@ -28,13 +27,12 @@ interface ComposerProps {
 
 export function Composer({
   value,
-  scope,
-  scopeOptions,
+  indexFolder,
   model,
   modelOptions,
   disabled,
   onChange,
-  onScopeChange,
+  onPickIndexFolder,
   onModelChange,
   onSubmit,
   onUpload,
@@ -112,9 +110,9 @@ export function Composer({
 
   return (
     <div className="shrink-0 border-t border-line bg-surface px-4 pb-3 pt-3">
-      <div className="relative border border-line-strong bg-surface shadow-[0_1px_2px_rgba(10,31,38,0.06)] transition-colors focus-within:border-accent">
+      <div className="relative rounded-2xl border border-line-strong bg-surface shadow-[0_1px_2px_rgba(10,31,38,0.06)] transition-colors focus-within:border-accent">
         {menuOpen ? (
-          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 overflow-hidden border border-line-strong bg-surface shadow-lg">
+          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-lg">
             <p className="border-b border-line px-2.5 py-1.5 text-[11px] font-medium text-ink-muted">Befehle</p>
             {matches.map((command, index) => (
               <button
@@ -155,26 +153,21 @@ export function Composer({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Datei hinzufügen und indexieren"
-              className="flex h-7 w-7 items-center justify-center text-ink-faint transition-colors hover:bg-raised hover:text-ink"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-raised hover:text-ink"
             >
               <Paperclip size={14} />
             </button>
 
-            <div className="relative flex items-center">
-              <select
-                value={scope}
-                onChange={(event) => onScopeChange(event.target.value)}
-                className="h-7 cursor-pointer appearance-none border border-transparent bg-transparent pl-1.5 pr-5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink focus:outline-none"
-                aria-label="Suchbereich einschränken"
-              >
-                {scopeOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={11} className="pointer-events-none absolute right-1.5 text-ink-faint" />
-            </div>
+            <button
+              type="button"
+              onClick={onPickIndexFolder}
+              title={`Indexierter Ordner: ${indexFolder}. Klicken zum Wechseln.`}
+              aria-label="Indexierten Ordner wählen"
+              className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
+            >
+              <FolderOpen size={12} className="shrink-0 text-ink-faint" />
+              <span className="min-w-0 truncate">{indexFolder}</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -182,7 +175,7 @@ export function Composer({
               <select
                 value={model}
                 onChange={(event) => onModelChange(event.target.value)}
-                className="h-7 cursor-pointer appearance-none border border-line bg-raised pl-2 pr-6 text-[11.5px] text-ink transition-colors hover:border-line-strong focus:outline-none"
+                className="h-7 cursor-pointer appearance-none rounded-lg border border-line bg-raised pl-2 pr-7 text-[11.5px] text-ink transition-colors hover:border-line-strong focus:outline-none"
                 aria-label="Sprachmodell wählen"
               >
                 {modelOptions.map((option) => (
@@ -191,14 +184,14 @@ export function Composer({
                   </option>
                 ))}
               </select>
-              <ChevronDown size={11} className="pointer-events-none absolute right-1.5 text-ink-faint" />
+              <ChevronDown size={11} className="pointer-events-none absolute right-2.5 text-ink-faint" />
             </div>
 
             <button
               type="button"
               onClick={onSubmit}
               disabled={disabled || value.trim().length === 0}
-              className="inline-flex h-7 items-center gap-1.5 bg-accent px-2.5 text-[12.5px] font-medium text-accent-ink transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-[12.5px] font-medium text-accent-ink transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {disabled ? <LoaderCircle size={13} className="animate-spin" /> : <CornerDownRight size={13} />}
               {disabled ? 'Antwortet' : 'Senden'}

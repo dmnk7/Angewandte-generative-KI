@@ -2,13 +2,20 @@ import { Files, Plus, Settings2 } from 'lucide-react'
 import { Button } from './ui/Button'
 
 interface AppHeaderProps {
+  indexFolder: string
   documentCount: number
   chunkCount: number
   onOpenSettings: () => void
   onNewConversation: () => void
 }
 
-export function AppHeader({ documentCount, chunkCount, onOpenSettings, onNewConversation }: AppHeaderProps) {
+export function AppHeader({
+  indexFolder,
+  documentCount,
+  chunkCount,
+  onOpenSettings,
+  onNewConversation,
+}: AppHeaderProps) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -17,8 +24,8 @@ export function AppHeader({ documentCount, chunkCount, onOpenSettings, onNewConv
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-[14px] font-semibold text-ink">Lokalassistent</h1>
-          <p className="truncate text-[11.5px] text-ink-faint">
-            {documentCount} Dokumente, {chunkCount} Abschnitte
+          <p className="truncate text-[11.5px] text-ink-faint" title={indexFolder}>
+            {indexFolder} · {documentCount} Dokumente, {chunkCount} Abschnitte
           </p>
         </div>
       </div>

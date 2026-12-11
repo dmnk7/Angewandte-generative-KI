@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AppHeader } from './components/AppHeader'
 import { ChatPanel } from './components/ChatPanel'
@@ -16,6 +17,7 @@ import {
 } from './api/assistant'
 import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
+import { pickDirectory } from './lib/pickDirectory'
 import { createId, sleep } from './lib/utils'
 import type {
   AssistantSettings,
@@ -33,9 +35,8 @@ const DEFAULT_SETTINGS: AssistantSettings = {
   chunkSize: 800,
   temperature: 0.2,
   localOnly: true,
+  inboxAddress: null,
 }
-
-const SCOPE_OPTIONS = ['Alle Ordner', 'Studium', 'Arbeit', 'Finanzen', 'Privat']
 
 export default function App() {
   return (
@@ -67,7 +68,6 @@ function Workspace() {
 
   const [isAsking, setIsAsking] = useState(false)
   const [isSorting, setIsSorting] = useState(false)
-  const [scope, setScope] = useState(SCOPE_OPTIONS[0])
   const [activeTab, setActiveTab] = useState<PanelTab>('files')
   const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(null)
   const [activeSourceMarker, setActiveSourceMarker] = useState<number | null>(null)
@@ -285,15 +285,33 @@ function Workspace() {
     }, 2600)
   }
 
-  async function handleReindex() {
+  function applyIndexFolder(folder: string) {
+    // Nach dem nativen Ordnerdialog zeichnet React sonst oft erst beim nächsten Klick.
+    flushSync(() => {
+      setSettings((current) =>
+        current.indexFolder === folder ? current : { ...current, indexFolder: folder },
+      )
+    })
+  }
+
+  async function handleReindex(folder?: string) {
+    const selected = folder ?? (await pickDirectory())
+    if (!selected) {
+      return
+    }
+
+    applyIndexFolder(selected)
+
     const result = await reindexAll()
     setMessages((current) => [
       ...current,
-      createSystemMessage(`Index neu aufgebaut: ${result.documents} Dokumente, ${result.chunks} Abschnitte`),
+      createSystemMessage(
+        `Index neu aufgebaut für ${selected}: ${result.documents} Dokumente, ${result.chunks} Abschnitte`,
+      ),
     ])
     pushToast({
       title: 'Index neu aufgebaut',
-      description: `${result.documents} Dokumente, ${result.chunks} Abschnitte.`,
+      description: `${selected} · ${result.documents} Dokumente, ${result.chunks} Abschnitte.`,
       tone: 'success',
     })
   }
@@ -346,6 +364,7 @@ function Workspace() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <AppHeader
+        indexFolder={settings.indexFolder}
         documentCount={documents.length}
         chunkCount={chunkCount}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -358,14 +377,13 @@ function Workspace() {
             messages={messages}
             documents={documents}
             isAsking={isAsking}
-            scope={scope}
-            scopeOptions={SCOPE_OPTIONS}
+            indexFolder={settings.indexFolder}
             model={settings.model}
             modelOptions={MODEL_OPTIONS}
             onModelChange={(model) => setSettings((current) => ({ ...current, model }))}
             activeSourceMarker={activeSourceMarker}
             onAsk={handleAsk}
-            onScopeChange={setScope}
+            onPickIndexFolder={() => void handleReindex()}
             onSelectSource={handleSelectSource}
             onUpload={handleUpload}
             onCommand={handleCommand}
@@ -408,11 +426,12 @@ function Workspace() {
         open={settingsOpen}
         settings={settings}
         onClose={() => setSettingsOpen(false)}
+        onIndexFolderChange={applyIndexFolder}
         onSave={(next) => {
-          setSettings(next)
+          applyIndexFolder(next.indexFolder)
           setSettingsOpen(false)
           pushToast({ title: 'Einstellungen gespeichert', tone: 'success' })
-          void handleReindex()
+          void handleReindex(next.indexFolder)
         }}
       />
     </div>

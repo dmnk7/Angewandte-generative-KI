@@ -11,13 +11,12 @@ interface ChatPanelProps {
   messages: ChatMessage[]
   documents: DocumentItem[]
   isAsking: boolean
-  scope: string
-  scopeOptions: string[]
+  indexFolder: string
   model: string
   modelOptions: ModelOption[]
   activeSourceMarker: number | null
   onAsk: (question: string) => void
-  onScopeChange: (scope: string) => void
+  onPickIndexFolder: () => void
   onModelChange: (model: string) => void
   onSelectSource: (source: SourceRef) => void
   onUpload: (file: File) => void
@@ -29,13 +28,12 @@ export function ChatPanel({
   messages,
   documents,
   isAsking,
-  scope,
-  scopeOptions,
+  indexFolder,
   model,
   modelOptions,
   activeSourceMarker,
   onAsk,
-  onScopeChange,
+  onPickIndexFolder,
   onModelChange,
   onSelectSource,
   onUpload,
@@ -85,13 +83,12 @@ export function ChatPanel({
       <div className="mx-auto w-full max-w-3xl">
         <Composer
           value={draft}
-          scope={scope}
-          scopeOptions={scopeOptions}
+          indexFolder={indexFolder}
           model={model}
           modelOptions={modelOptions}
           disabled={isAsking}
           onChange={setDraft}
-          onScopeChange={onScopeChange}
+          onPickIndexFolder={onPickIndexFolder}
           onModelChange={onModelChange}
           onSubmit={submit}
           onUpload={onUpload}

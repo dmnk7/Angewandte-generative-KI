@@ -67,6 +67,7 @@ export interface AssistantSettings {
   chunkSize: number
   temperature: number
   localOnly: boolean
+  inboxAddress: string | null
 }
 
 export interface AskResult {

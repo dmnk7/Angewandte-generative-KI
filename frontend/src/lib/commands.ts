@@ -20,7 +20,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   {
     id: 'reindex',
     label: '/indexieren',
-    description: 'Volltextindex neu aufbauen',
+    description: 'Ordner wählen und Index neu aufbauen',
     icon: RefreshCw,
   },
   {
