@@ -5,7 +5,7 @@ Die Daten sind Mock-Daten, es gibt noch kein Backend.
 
 ## Starten
 
-Voraussetzung: Node.js >= 20.19
+Voraussetzung: Node.js >= 20.9
 
 ```bash
 npm install
