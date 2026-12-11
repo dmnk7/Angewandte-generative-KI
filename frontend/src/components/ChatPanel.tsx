@@ -12,6 +12,7 @@ interface ChatPanelProps {
   documents: DocumentItem[]
   isAsking: boolean
   indexFolder: string
+  indexTitle: string
   model: string
   modelOptions: ModelOption[]
   activeSourceMarker: number | null
@@ -29,6 +30,7 @@ export function ChatPanel({
   documents,
   isAsking,
   indexFolder,
+  indexTitle,
   model,
   modelOptions,
   activeSourceMarker,
@@ -84,6 +86,7 @@ export function ChatPanel({
         <Composer
           value={draft}
           indexFolder={indexFolder}
+          indexTitle={indexTitle}
           model={model}
           modelOptions={modelOptions}
           disabled={isAsking}

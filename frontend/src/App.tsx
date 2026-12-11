@@ -6,6 +6,7 @@ import { ChatPanel } from './components/ChatPanel'
 import { DocumentsPanel } from './components/DocumentsPanel'
 import type { PanelTab } from './components/DocumentsPanel'
 import { SettingsDialog } from './components/SettingsDialog'
+import { StructureView } from './components/StructureView'
 import { ToastProvider, useToast } from './components/ui/ToastProvider'
 import {
   applySuggestion,
@@ -31,6 +32,7 @@ import type {
 const DEFAULT_SETTINGS: AssistantSettings = {
   model: 'llama-3.1-8b',
   indexFolder: '~/Dokumente',
+  extraIndexFolders: [],
   topK: 5,
   chunkSize: 800,
   temperature: 0.2,
@@ -73,6 +75,7 @@ function Workspace() {
   const [activeSourceMarker, setActiveSourceMarker] = useState<number | null>(null)
   const [busySuggestionId, setBusySuggestionId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [structureOpen, setStructureOpen] = useState(false)
   const [panelWidth, setPanelWidth] = useState(392)
 
   const chunkCount = useMemo(
@@ -285,12 +288,20 @@ function Workspace() {
     }, 2600)
   }
 
-  function applyIndexFolder(folder: string) {
+  function applyIndexFolders(indexFolder: string, extraIndexFolders: string[]) {
     // Nach dem nativen Ordnerdialog zeichnet React sonst oft erst beim nächsten Klick.
     flushSync(() => {
-      setSettings((current) =>
-        current.indexFolder === folder ? current : { ...current, indexFolder: folder },
-      )
+      setSettings((current) => ({ ...current, indexFolder, extraIndexFolders }))
+    })
+  }
+
+  function applyIndexFolder(folder: string) {
+    flushSync(() => {
+      setSettings((current) => ({
+        ...current,
+        indexFolder: folder,
+        extraIndexFolders: (current.extraIndexFolders ?? []).filter((entry) => entry !== folder),
+      }))
     })
   }
 
@@ -361,23 +372,44 @@ function Workspace() {
     window.addEventListener('pointerup', stop)
   }
 
+  const extraFolders = settings.extraIndexFolders ?? []
+  const indexLabel = extraFolders.length > 0 ? `${settings.indexFolder} +${extraFolders.length}` : settings.indexFolder
+  const indexTitle = [settings.indexFolder, ...extraFolders].join('\n')
+
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <AppHeader
-        indexFolder={settings.indexFolder}
+        indexFolder={indexLabel}
+        indexTitle={indexTitle}
         documentCount={documents.length}
         chunkCount={chunkCount}
         onOpenSettings={() => setSettingsOpen(true)}
         onNewConversation={handleNewConversation}
+        structureOpen={structureOpen}
+        onToggleStructure={() => setStructureOpen((open) => !open)}
       />
 
+      {structureOpen ? (
+        <StructureView
+          indexFolder={settings.indexFolder}
+          documents={documents}
+          onClose={() => setStructureOpen(false)}
+          onOpenDocument={(document) => {
+            setStructureOpen(false)
+            setActiveTab('files')
+            setViewerTarget({ docId: document.id, page: document.pageText[0]?.number ?? 1 })
+            setActiveSourceMarker(null)
+          }}
+        />
+      ) : (
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <ChatPanel
             messages={messages}
             documents={documents}
             isAsking={isAsking}
-            indexFolder={settings.indexFolder}
+            indexFolder={indexLabel}
+            indexTitle={indexTitle}
             model={settings.model}
             modelOptions={MODEL_OPTIONS}
             onModelChange={(model) => setSettings((current) => ({ ...current, model }))}
@@ -421,14 +453,15 @@ function Workspace() {
           />
         </div>
       </div>
+      )}
 
       <SettingsDialog
         open={settingsOpen}
         settings={settings}
         onClose={() => setSettingsOpen(false)}
-        onIndexFolderChange={applyIndexFolder}
+        onIndexFolderChange={applyIndexFolders}
         onSave={(next) => {
-          applyIndexFolder(next.indexFolder)
+          flushSync(() => setSettings(next))
           setSettingsOpen(false)
           pushToast({ title: 'Einstellungen gespeichert', tone: 'success' })
           void handleReindex(next.indexFolder)

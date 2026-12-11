@@ -14,6 +14,7 @@ export interface ModelOption {
 interface ComposerProps {
   value: string
   indexFolder: string
+  indexTitle: string
   model: string
   modelOptions: ModelOption[]
   disabled: boolean
@@ -28,6 +29,7 @@ interface ComposerProps {
 export function Composer({
   value,
   indexFolder,
+  indexTitle,
   model,
   modelOptions,
   disabled,
@@ -161,7 +163,7 @@ export function Composer({
             <button
               type="button"
               onClick={onPickIndexFolder}
-              title={`Indexierter Ordner: ${indexFolder}. Klicken zum Wechseln.`}
+              title={`${indexTitle}\nKlicken, um den Haupt-Index zu wechseln.`}
               aria-label="Indexierten Ordner wählen"
               className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
             >

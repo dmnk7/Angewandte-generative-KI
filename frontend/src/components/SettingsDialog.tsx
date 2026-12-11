@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Copy, FolderOpen, Mail, ShieldCheck, X } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { Check, ChevronDown, Copy, FolderOpen, Mail, Pencil, Plus, ShieldCheck, X } from 'lucide-react'
 import type { AssistantSettings } from '../types'
 import { MODEL_OPTIONS } from '../mock/data'
 import { pickDirectory } from '../lib/pickDirectory'
@@ -10,7 +11,7 @@ interface SettingsDialogProps {
   open: boolean
   settings: AssistantSettings
   onClose: () => void
-  onIndexFolderChange: (folder: string) => void
+  onIndexFolderChange: (indexFolder: string, extraIndexFolders: string[]) => void
   onSave: (settings: AssistantSettings) => void
 }
 
@@ -35,6 +36,7 @@ async function copyAddress(address: string, field: HTMLInputElement | null): Pro
 
 export function SettingsDialog({ open, settings, onClose, onIndexFolderChange, onSave }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AssistantSettings>(settings)
+  const extraFolders = draft.extraIndexFolders ?? []
   const [copied, setCopied] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
   const addressRef = useRef<HTMLInputElement>(null)
@@ -107,33 +109,99 @@ export function SettingsDialog({ open, settings, onClose, onIndexFolderChange, o
             </div>
           </section>
 
-          <section>
-            <label className="mb-1 block text-[11.5px] font-medium text-ink-muted">
-              Indexierter Ordner
-            </label>
-            <div className="flex gap-1.5">
-              <input
-                value={draft.indexFolder}
-                readOnly
-                className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
-                aria-label="Indexierter Ordner"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  const folder = await pickDirectory()
-                  if (!folder) {
-                    return
-                  }
-                  setDraft((current) => ({ ...current, indexFolder: folder }))
-                  onIndexFolderChange(folder)
-                }}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
-              >
-                <FolderOpen size={14} />
-                Wählen
-              </button>
-            </div>
+          <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2">
+            <label className="col-span-2 text-[11.5px] font-medium text-ink-muted">Haupt-Index</label>
+            <input
+              value={draft.indexFolder}
+              readOnly
+              className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
+              aria-label="Haupt-Index"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const folder = await pickDirectory()
+                if (!folder) {
+                  return
+                }
+                const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
+                flushSync(() => {
+                  setDraft((current) => ({ ...current, indexFolder: folder, extraIndexFolders }))
+                })
+                onIndexFolderChange(folder, extraIndexFolders)
+              }}
+              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
+            >
+              <FolderOpen size={14} />
+              Ändern
+            </button>
+
+            {extraFolders.map((folder) => (
+              <div key={folder} className="col-span-2 grid grid-cols-subgrid">
+                <input
+                  value={folder}
+                  readOnly
+                  className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
+                  aria-label={`Weiterer Index ${folder}`}
+                />
+                <div className="grid h-9 grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`${folder} ändern`}
+                    onClick={async () => {
+                      const next = await pickDirectory()
+                      if (!next || next === folder) {
+                        return
+                      }
+                      if (next === draft.indexFolder || extraFolders.includes(next)) {
+                        return
+                      }
+                      const extraIndexFolders = extraFolders.map((entry) => (entry === folder ? next : entry))
+                      flushSync(() => {
+                        setDraft((current) => ({ ...current, extraIndexFolders }))
+                      })
+                      onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+                    }}
+                    className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${folder} entfernen`}
+                    onClick={() => {
+                      const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
+                      flushSync(() => {
+                        setDraft((current) => ({ ...current, extraIndexFolders }))
+                      })
+                      onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+                    }}
+                    className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={async () => {
+                const folder = await pickDirectory()
+                if (!folder || folder === draft.indexFolder || extraFolders.includes(folder)) {
+                  return
+                }
+                const extraIndexFolders = [...extraFolders, folder]
+                flushSync(() => {
+                  setDraft((current) => ({ ...current, extraIndexFolders }))
+                })
+                onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+              }}
+              className="col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface text-[12px] font-medium text-ink transition-colors hover:border-accent/40"
+            >
+              <Plus size={14} />
+              Weiteren Ordner
+            </button>
           </section>
 
           <section className="space-y-3 rounded-xl border border-line bg-canvas p-3">

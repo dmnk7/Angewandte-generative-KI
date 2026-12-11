@@ -63,6 +63,7 @@ export interface SortSuggestion {
 export interface AssistantSettings {
   model: string
   indexFolder: string
+  extraIndexFolders: string[]
   topK: number
   chunkSize: number
   temperature: number
