@@ -26,9 +26,9 @@ Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverw
 | ------ | -------------------------------------------- | ---------------- | ------- | ----------- |
 | 1      | Repo anlegen, allgemeine Planung             | Alle             | Woche 1 | In Progress |
 | 2      | GUI entwerfen                                | Dominik + Moritz | Woche 2 | Open        |
-| 3      | LLM Auswahl + Erste Einrichtung              | Robert           | Woche 2 | Open        |
+| 3      | LLM Auswahl + Erste Einrichtung              | Robert           | Woche 2 | Done        |
 | 4      | RAG aufsetzen                                | Dominik + Moritz | Woche 3 | Open        |
-| 5      | LLM in GUI implementieren                    | Robert           | Woche 3 | Open        |
+| 5      | LLM in GUI implementieren                    | Robert           | Woche 3 | In Progress |
 | 6      | Datei-Sortierungsfunktion                    | Alle             | Woche 4 | Open        |
 | 7      | Finale Zusammenführung (evtl. Zusatzfeature) | Alle             | Woche 4 | Open        |
 | 8      | Präsentation, Doku, Evaluation               | Alle             | Woche 5 | Open        |
