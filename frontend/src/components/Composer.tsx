@@ -12,6 +12,7 @@ export interface ModelOption {
 }
 
 interface ComposerProps {
+  demo: boolean
   value: string
   indexFolder: string
   indexTitle: string
@@ -27,6 +28,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  demo,
   value,
   indexFolder,
   indexTitle,
@@ -46,7 +48,8 @@ export function Composer({
   const [menuDismissed, setMenuDismissed] = useState(false)
 
   const slashQuery = value.startsWith('/') && !value.includes(' ') && !value.includes('\n') ? value.slice(1) : null
-  const matches = slashQuery !== null ? filterCommands(slashQuery) : []
+  const matches =
+    slashQuery !== null ? filterCommands(slashQuery).filter(({ id }) => demo || id === 'new' || id === 'settings') : []
   const menuOpen = slashQuery !== null && matches.length > 0 && !menuDismissed
 
   useEffect(() => {
@@ -150,26 +153,30 @@ export function Composer({
 
         <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-0.5">
           <div className="flex items-center gap-0.5">
-            <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Datei hinzufügen und indexieren"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-raised hover:text-ink"
-            >
-              <Paperclip size={14} />
-            </button>
+            {demo && (
+              <>
+                <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Datei hinzufügen und indexieren"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-raised hover:text-ink"
+                >
+                  <Paperclip size={14} />
+                </button>
 
-            <button
-              type="button"
-              onClick={onPickIndexFolder}
-              title={`${indexTitle}\nKlicken, um den Haupt-Index zu wechseln.`}
-              aria-label="Indexierten Ordner wählen"
-              className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
-            >
-              <FolderOpen size={12} className="shrink-0 text-ink-faint" />
-              <span className="min-w-0 truncate">{indexFolder}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={onPickIndexFolder}
+                  title={`${indexTitle}\nKlicken, um den Haupt-Index zu wechseln.`}
+                  aria-label="Indexierten Ordner wählen"
+                  className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
+                >
+                  <FolderOpen size={12} className="shrink-0 text-ink-faint" />
+                  <span className="min-w-0 truncate">{indexFolder}</span>
+                </button>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -192,7 +199,7 @@ export function Composer({
             <button
               type="button"
               onClick={onSubmit}
-              disabled={disabled || value.trim().length === 0}
+              disabled={disabled || !model || value.trim().length === 0}
               className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-[12.5px] font-medium text-accent-ink transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {disabled ? <LoaderCircle size={13} className="animate-spin" /> : <CornerDownRight size={13} />}
@@ -203,7 +210,9 @@ export function Composer({
       </div>
 
       <p className="mt-2 text-center text-[11px] leading-relaxed text-ink-faint">
-        Antworten entstehen ausschließlich aus deinen lokalen Dateien. Jede Aussage ist mit einer Quelle belegt.
+        {demo
+          ? 'Demo-Modus · Beispieldokumente und simulierte Antworten'
+          : 'Der Chatverlauf wird beim Neuladen oder Moduswechsel gelöscht.'}
       </p>
     </div>
   )

@@ -61,6 +61,7 @@ export interface SortSuggestion {
 }
 
 export interface AssistantSettings {
+  demo: boolean
   model: string
   indexFolder: string
   extraIndexFolders: string[]

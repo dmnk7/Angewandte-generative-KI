@@ -2,6 +2,7 @@ import { Files, Folder, Plus, Settings2 } from 'lucide-react'
 import { Button } from './ui/Button'
 
 interface AppHeaderProps {
+  demo: boolean
   indexFolder: string
   indexTitle: string
   documentCount: number
@@ -13,6 +14,7 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({
+  demo,
   indexFolder,
   indexTitle,
   documentCount,
@@ -30,8 +32,8 @@ export function AppHeader({
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-[14px] font-semibold text-ink">Lokalassistent</h1>
-          <p className="truncate text-[11.5px] text-ink-faint" title={indexTitle}>
-            {indexFolder} · {documentCount} Dokumente, {chunkCount} Abschnitte
+          <p className="truncate text-[11.5px] text-ink-faint" title={demo ? indexTitle : undefined}>
+            {demo ? `Demo · ${indexFolder} · ${documentCount} Dokumente, ${chunkCount} Abschnitte` : 'Live · Ollama'}
           </p>
         </div>
       </div>
@@ -40,15 +42,17 @@ export function AppHeader({
         <Button size="sm" variant="ghost" onClick={onNewConversation} icon={<Plus size={14} />}>
           <span className="hidden sm:inline">Neue Unterhaltung</span>
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onToggleStructure}
-          aria-label="Ordnerstruktur"
-          aria-pressed={structureOpen}
-          icon={<Folder size={14} />}
-          className={structureOpen ? 'bg-accent-soft text-accent' : undefined}
-        />
+        {demo && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onToggleStructure}
+            aria-label="Ordnerstruktur"
+            aria-pressed={structureOpen}
+            icon={<Folder size={14} />}
+            className={structureOpen ? 'bg-accent-soft text-accent' : undefined}
+          />
+        )}
         <Button
           size="sm"
           variant="ghost"

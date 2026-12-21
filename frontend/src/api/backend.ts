@@ -1,0 +1,82 @@
+import type { AskResult, AssistantSettings, ChatMessage } from '../types'
+import type { ModelOption } from '../components/Composer'
+
+async function request(path: string, init: RequestInit) {
+  const response = await fetch(path, init)
+  if (!response.ok) {
+    const error = await response.json().catch(() => null)
+    throw new Error(typeof error?.detail === 'string' ? error.detail : 'FastAPI nicht erreichbar.')
+  }
+  return response
+}
+
+export async function listModels(localOnly: boolean, signal: AbortSignal): Promise<ModelOption[]> {
+  const response = await request('/api/models?localOnly=' + localOnly, { signal })
+  return (await response.json()).models
+}
+
+export function conversation(history: ChatMessage[], question: string) {
+  const messages = []
+  for (const [index, reply] of history.entries()) {
+    const prompt = history[index - 1]
+    if (reply.role === 'assistant' && reply.status === 'done' && prompt?.role === 'user') {
+      messages.push({ role: 'user', content: prompt.content }, { role: 'assistant', content: reply.content })
+    }
+  }
+  return [...messages, { role: 'user', content: question }]
+}
+
+export async function readAnswer(body: ReadableStream<Uint8Array>, update: (text: string) => void): Promise<AskResult> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let text = ''
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const lines = buffer.split('\n')
+      buffer = done ? '' : lines.pop()!
+      for (const line of lines) {
+        if (!line.trim()) continue
+        const event = JSON.parse(line)
+        if (event.type === 'error') throw new Error(event.message)
+        if (event.type === 'delta') {
+          text += event.content
+          update(text)
+        }
+        if (event.type === 'done') {
+          if (!text.trim()) throw new Error('Das Modell hat keinen Antworttext geliefert.')
+          return {
+            text,
+            sources: event.sources,
+            model: event.model,
+            tokens: event.tokens,
+            durationMs: event.durationMs,
+          }
+        }
+      }
+      if (done) throw new Error('Die Verbindung wurde vorzeitig beendet.')
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
+export async function chat(
+  question: string,
+  settings: AssistantSettings,
+  history: ChatMessage[],
+  signal: AbortSignal,
+  update: (text: string) => void,
+) {
+  const { model, temperature, localOnly } = settings
+  const response = await request('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, temperature, localOnly, messages: conversation(history, question) }),
+    signal,
+  })
+  if (!response.body) throw new Error('Keine Antwort von FastAPI.')
+  return readAnswer(response.body, update)
+}

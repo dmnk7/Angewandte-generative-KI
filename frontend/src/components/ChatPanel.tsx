@@ -8,6 +8,7 @@ import { Composer } from './Composer'
 import type { ModelOption } from './Composer'
 
 interface ChatPanelProps {
+  demo: boolean
   messages: ChatMessage[]
   documents: DocumentItem[]
   isAsking: boolean
@@ -26,6 +27,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  demo,
   messages,
   documents,
   isAsking,
@@ -54,7 +56,7 @@ export function ChatPanel({
 
   function submit() {
     const question = draft.trim()
-    if (question.length === 0 || isAsking) {
+    if (question.length === 0 || isAsking || !model) {
       return
     }
     setDraft('')
@@ -66,7 +68,11 @@ export function ChatPanel({
       <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-5 py-4">
           {messages.length === 0 ? (
-            <EmptyChat onAsk={onAsk} onCommand={onCommand} />
+            demo ? (
+              <EmptyChat onAsk={onAsk} onCommand={onCommand} />
+            ) : (
+              <p className="pt-14 text-center text-sm text-ink-muted">Stelle eine Frage an das gewählte Modell.</p>
+            )
           ) : (
             messages.map((message) => (
               <MessageItem
@@ -84,6 +90,7 @@ export function ChatPanel({
 
       <div className="mx-auto w-full max-w-3xl">
         <Composer
+          demo={demo}
           value={draft}
           indexFolder={indexFolder}
           indexTitle={indexTitle}
@@ -111,7 +118,8 @@ function EmptyChat({ onAsk, onCommand }: { onAsk: (question: string) => void; on
 
       <h2 className="mt-4 text-[19px] font-semibold tracking-tight text-ink">Frag deine eigenen Dateien</h2>
       <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-ink-muted">
-        Der Assistent durchsucht deine lokalen Dokumente und antwortet mit Quellenangabe. Tippe <code className="rounded bg-raised px-1 font-mono text-[12px]">/</code> für Befehle wie das Sortieren.
+        Der Assistent durchsucht deine lokalen Dokumente und antwortet mit Quellenangabe. Tippe{' '}
+        <code className="rounded bg-raised px-1 font-mono text-[12px]">/</code> für Befehle wie das Sortieren.
       </p>
 
       <div className="mt-6 grid w-full max-w-xl gap-1.5">
@@ -124,7 +132,10 @@ function EmptyChat({ onAsk, onCommand }: { onAsk: (question: string) => void; on
           >
             <FolderSearch size={14} className="shrink-0 text-ink-faint group-hover:text-accent" />
             <span className="flex-1 text-[12.5px] text-ink-muted group-hover:text-ink">{question}</span>
-            <ArrowRight size={13} className="shrink-0 text-ink-faint opacity-0 transition-opacity group-hover:opacity-100" />
+            <ArrowRight
+              size={13}
+              className="shrink-0 text-ink-faint opacity-0 transition-opacity group-hover:opacity-100"
+            />
           </button>
         ))}
       </div>

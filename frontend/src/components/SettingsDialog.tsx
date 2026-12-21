@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Check, ChevronDown, Copy, FolderOpen, Mail, Pencil, Plus, ShieldCheck, X } from 'lucide-react'
 import type { AssistantSettings } from '../types'
-import { MODEL_OPTIONS } from '../mock/data'
+import type { ModelOption } from './Composer'
 import { pickDirectory } from '../lib/pickDirectory'
 import { cn } from '../lib/utils'
 import { Button } from './ui/Button'
 
 interface SettingsDialogProps {
+  models: ModelOption[]
   open: boolean
   settings: AssistantSettings
   onClose: () => void
@@ -34,7 +35,7 @@ async function copyAddress(address: string, field: HTMLInputElement | null): Pro
   }
 }
 
-export function SettingsDialog({ open, settings, onClose, onIndexFolderChange, onSave }: SettingsDialogProps) {
+export function SettingsDialog({ models, open, settings, onClose, onIndexFolderChange, onSave }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AssistantSettings>(settings)
   const extraFolders = draft.extraIndexFolders ?? []
   const [copied, setCopied] = useState(false)
@@ -89,272 +90,302 @@ export function SettingsDialog({ open, settings, onClose, onIndexFolderChange, o
         </div>
 
         <div className="app-scroll max-h-[70vh] space-y-4 overflow-y-auto p-4">
-          <section>
-            <label className="mb-1 block text-[11.5px] font-medium text-ink-muted">
-              Sprachmodell
-            </label>
-            <div className="relative">
-              <select
-                value={draft.model}
-                onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-line bg-canvas pl-2 pr-8 text-[12.5px] text-ink focus:border-accent/60 focus:outline-none"
-              >
-                {MODEL_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label} — {option.size}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint" />
-            </div>
-          </section>
-
-          <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2">
-            <label className="col-span-2 text-[11.5px] font-medium text-ink-muted">Haupt-Index</label>
+          <label className="flex items-center justify-between rounded-xl border border-line bg-canvas p-3 text-sm text-ink">
+            Demo-Modus
             <input
-              value={draft.indexFolder}
-              readOnly
-              className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
-              aria-label="Haupt-Index"
+              type="checkbox"
+              role="switch"
+              checked={draft.demo}
+              onChange={(event) => setDraft({ ...draft, demo: event.target.checked })}
             />
-            <button
-              type="button"
-              onClick={async () => {
-                const folder = await pickDirectory()
-                if (!folder) {
-                  return
-                }
-                const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
-                flushSync(() => {
-                  setDraft((current) => ({ ...current, indexFolder: folder, extraIndexFolders }))
-                })
-                onIndexFolderChange(folder, extraIndexFolders)
-              }}
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
-            >
-              <FolderOpen size={14} />
-              Ändern
-            </button>
-
-            {extraFolders.map((folder) => (
-              <div key={folder} className="col-span-2 grid grid-cols-subgrid">
-                <input
-                  value={folder}
-                  readOnly
-                  className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
-                  aria-label={`Weiterer Index ${folder}`}
-                />
-                <div className="grid h-9 grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={`${folder} ändern`}
-                    onClick={async () => {
-                      const next = await pickDirectory()
-                      if (!next || next === folder) {
-                        return
-                      }
-                      if (next === draft.indexFolder || extraFolders.includes(next)) {
-                        return
-                      }
-                      const extraIndexFolders = extraFolders.map((entry) => (entry === folder ? next : entry))
-                      flushSync(() => {
-                        setDraft((current) => ({ ...current, extraIndexFolders }))
-                      })
-                      onIndexFolderChange(draft.indexFolder, extraIndexFolders)
-                    }}
-                    className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+          </label>
+          {draft.demo !== settings.demo ? (
+            <p className="text-xs text-ink-muted">
+              Beim Speichern wird der Chat zurückgesetzt.{' '}
+              {draft.demo
+                ? 'Die Demo verwendet Beispieldaten ohne Backend.'
+                : 'Der Live-Modus benötigt FastAPI und Ollama. Modelle werden nach dem Wechsel geladen.'}
+            </p>
+          ) : (
+            <>
+              <section>
+                <label className="mb-1 block text-[11.5px] font-medium text-ink-muted">Sprachmodell</label>
+                <div className="relative">
+                  <select
+                    value={draft.model}
+                    onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                    className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-line bg-canvas pl-2 pr-8 text-[12.5px] text-ink focus:border-accent/60 focus:outline-none"
                   >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`${folder} entfernen`}
-                    onClick={() => {
-                      const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
-                      flushSync(() => {
-                        setDraft((current) => ({ ...current, extraIndexFolders }))
-                      })
-                      onIndexFolderChange(draft.indexFolder, extraIndexFolders)
-                    }}
-                    className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
-                  >
-                    <X size={14} />
-                  </button>
+                    {models.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label} — {option.size}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={14}
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint"
+                  />
                 </div>
-              </div>
-            ))}
+              </section>
 
-            <button
-              type="button"
-              onClick={async () => {
-                const folder = await pickDirectory()
-                if (!folder || folder === draft.indexFolder || extraFolders.includes(folder)) {
-                  return
-                }
-                const extraIndexFolders = [...extraFolders, folder]
-                flushSync(() => {
-                  setDraft((current) => ({ ...current, extraIndexFolders }))
-                })
-                onIndexFolderChange(draft.indexFolder, extraIndexFolders)
-              }}
-              className="col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface text-[12px] font-medium text-ink transition-colors hover:border-accent/40"
-            >
-              <Plus size={14} />
-              Weiteren Ordner
-            </button>
-          </section>
-
-          <section className="space-y-3 rounded-xl border border-line bg-canvas p-3">
-            <SliderRow
-              label="Treffer im Kontext (Top-K)"
-              value={draft.topK}
-              min={2}
-              max={10}
-              step={1}
-              display={`${draft.topK}`}
-              onChange={(value) => setDraft({ ...draft, topK: value })}
-            />
-            <SliderRow
-              label="Chunk-Größe"
-              value={draft.chunkSize}
-              min={200}
-              max={1200}
-              step={50}
-              display={`${draft.chunkSize} Token`}
-              onChange={(value) => setDraft({ ...draft, chunkSize: value })}
-            />
-            <SliderRow
-              label="Temperatur"
-              value={draft.temperature}
-              min={0}
-              max={1}
-              step={0.05}
-              display={draft.temperature.toFixed(2).replace('.', ',')}
-              onChange={(value) => setDraft({ ...draft, temperature: value })}
-            />
-          </section>
-
-          <section className="rounded-xl border border-line bg-canvas p-3">
-            <div className="flex items-start gap-3">
-              <Mail size={16} className="mt-0.5 shrink-0 text-accent" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[12.5px] font-medium text-ink">Mail-Weiterleitung</p>
-                  {draft.inboxAddress && !replaceOpen ? (
-                    <button
-                      type="button"
-                      onClick={() => setReplaceOpen(true)}
-                      className="shrink-0 text-[11.5px] font-medium text-ink-muted transition-colors hover:text-ink"
-                    >
-                      Neu erzeugen
-                    </button>
-                  ) : null}
-                </div>
-                <p className="mt-0.5 text-[10.5px] leading-snug text-ink-faint">
-                  Private Mails an diese Adresse schicken oder weiterleiten. Der Assistent arbeitet mit dem Inhalt.
-                </p>
-              </div>
-            </div>
-            {draft.inboxAddress ? (
-              <>
-                <div className="mt-2.5 flex gap-1.5">
+              {draft.demo && (
+                <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2">
+                  <label className="col-span-2 text-[11.5px] font-medium text-ink-muted">Haupt-Index</label>
                   <input
-                    ref={addressRef}
-                    value={draft.inboxAddress}
+                    value={draft.indexFolder}
                     readOnly
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 font-mono text-[11.5px] text-ink"
-                    aria-label="Adresse für die Mail-Weiterleitung"
+                    className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
+                    aria-label="Haupt-Index"
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      const address = draft.inboxAddress
-                      if (!address) {
+                    onClick={async () => {
+                      const folder = await pickDirectory()
+                      if (!folder) {
                         return
                       }
-                      void copyAddress(address, addressRef.current).then((ok) => {
-                        if (!ok) {
-                          return
-                        }
-                        setCopied(true)
-                        window.setTimeout(() => setCopied(false), 1600)
+                      const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
+                      flushSync(() => {
+                        setDraft((current) => ({ ...current, indexFolder: folder, extraIndexFolders }))
                       })
+                      onIndexFolderChange(folder, extraIndexFolders)
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
                   >
-                    {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
-                    {copied ? 'Kopiert' : 'Kopieren'}
+                    <FolderOpen size={14} />
+                    Ändern
                   </button>
-                </div>
-                {replaceOpen ? (
-                  <div className="mt-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2">
-                    <p className="text-[11px] leading-snug text-ink">
-                      Die bisherige Adresse wird deaktiviert. Weiterleitungen an sie kommen danach nicht mehr an.
-                    </p>
-                    <div className="mt-2 flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setReplaceOpen(false)}
-                        className="inline-flex h-7 items-center rounded-lg px-2 text-[12px] text-ink-muted transition-colors hover:bg-surface hover:text-ink"
-                      >
-                        Abbrechen
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraft({ ...draft, inboxAddress: createInboxAddress() })
-                          setCopied(false)
-                          setReplaceOpen(false)
-                        }}
-                        className="inline-flex h-7 items-center rounded-lg border border-warn/50 bg-surface px-2 text-[12px] font-medium text-warn transition-colors hover:bg-warn/10"
-                      >
-                        Neu erzeugen
-                      </button>
+
+                  {extraFolders.map((folder) => (
+                    <div key={folder} className="col-span-2 grid grid-cols-subgrid">
+                      <input
+                        value={folder}
+                        readOnly
+                        className="h-9 min-w-0 rounded-lg border border-line bg-canvas px-2 font-mono text-[11.5px] text-ink"
+                        aria-label={`Weiterer Index ${folder}`}
+                      />
+                      <div className="grid h-9 grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`${folder} ändern`}
+                          onClick={async () => {
+                            const next = await pickDirectory()
+                            if (!next || next === folder) {
+                              return
+                            }
+                            if (next === draft.indexFolder || extraFolders.includes(next)) {
+                              return
+                            }
+                            const extraIndexFolders = extraFolders.map((entry) => (entry === folder ? next : entry))
+                            flushSync(() => {
+                              setDraft((current) => ({ ...current, extraIndexFolders }))
+                            })
+                            onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+                          }}
+                          className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`${folder} entfernen`}
+                          onClick={() => {
+                            const extraIndexFolders = extraFolders.filter((entry) => entry !== folder)
+                            flushSync(() => {
+                              setDraft((current) => ({ ...current, extraIndexFolders }))
+                            })
+                            onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+                          }}
+                          className="inline-flex items-center justify-center rounded-lg border border-line text-ink-faint transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const folder = await pickDirectory()
+                      if (!folder || folder === draft.indexFolder || extraFolders.includes(folder)) {
+                        return
+                      }
+                      const extraIndexFolders = [...extraFolders, folder]
+                      flushSync(() => {
+                        setDraft((current) => ({ ...current, extraIndexFolders }))
+                      })
+                      onIndexFolderChange(draft.indexFolder, extraIndexFolders)
+                    }}
+                    className="col-span-2 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface text-[12px] font-medium text-ink transition-colors hover:border-accent/40"
+                  >
+                    <Plus size={14} />
+                    Weiteren Ordner
+                  </button>
+                </section>
+              )}
+
+              <section className="space-y-3 rounded-xl border border-line bg-canvas p-3">
+                {draft.demo && (
+                  <>
+                    <SliderRow
+                      label="Treffer im Kontext (Top-K)"
+                      value={draft.topK}
+                      min={2}
+                      max={10}
+                      step={1}
+                      display={`${draft.topK}`}
+                      onChange={(value) => setDraft({ ...draft, topK: value })}
+                    />
+                    <SliderRow
+                      label="Chunk-Größe"
+                      value={draft.chunkSize}
+                      min={200}
+                      max={1200}
+                      step={50}
+                      display={`${draft.chunkSize} Token`}
+                      onChange={(value) => setDraft({ ...draft, chunkSize: value })}
+                    />
+                  </>
+                )}
+                <SliderRow
+                  label="Temperatur"
+                  value={draft.temperature}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  display={draft.temperature.toFixed(2).replace('.', ',')}
+                  onChange={(value) => setDraft({ ...draft, temperature: value })}
+                />
+              </section>
+
+              {draft.demo && (
+                <section className="rounded-xl border border-line bg-canvas p-3">
+                  <div className="flex items-start gap-3">
+                    <Mail size={16} className="mt-0.5 shrink-0 text-accent" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-[12.5px] font-medium text-ink">Mail-Weiterleitung</p>
+                        {draft.inboxAddress && !replaceOpen ? (
+                          <button
+                            type="button"
+                            onClick={() => setReplaceOpen(true)}
+                            className="shrink-0 text-[11.5px] font-medium text-ink-muted transition-colors hover:text-ink"
+                          >
+                            Neu erzeugen
+                          </button>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-ink-faint">
+                        Private Mails an diese Adresse schicken oder weiterleiten. Der Assistent arbeitet mit dem
+                        Inhalt.
+                      </p>
                     </div>
                   </div>
-                ) : null}
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setDraft({ ...draft, inboxAddress: createInboxAddress() })}
-                className="mt-2.5 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface text-[12px] font-medium text-ink transition-colors hover:border-accent/40"
-              >
-                <Mail size={14} />
-                Adresse erzeugen
-              </button>
-            )}
-          </section>
-
-          <section className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3">
-            <ShieldCheck size={16} className={draft.localOnly ? 'text-ok' : 'text-ink-faint'} />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-medium text-ink">Nur lokale Verarbeitung</p>
-              <p className="mt-0.5 text-[10.5px] leading-snug text-ink-faint">
-                {draft.localOnly
-                  ? 'Alle Anfragen bleiben auf diesem Rechner. Kein Dokumentinhalt verlässt das Gerät.'
-                  : 'Ist deaktiviert: Anfragen dürfen an eine externe API gehen. Das ist nur als Zusatzfeature vorgesehen.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draft.localOnly}
-              aria-label="Nur lokale Verarbeitung"
-              onClick={() => setDraft({ ...draft, localOnly: !draft.localOnly })}
-              className={cn(
-                'relative mt-0.5 h-5 w-9 shrink-0 overflow-hidden rounded-full transition-colors',
-                draft.localOnly ? 'bg-accent' : 'bg-line-strong',
+                  {draft.inboxAddress ? (
+                    <>
+                      <div className="mt-2.5 flex gap-1.5">
+                        <input
+                          ref={addressRef}
+                          value={draft.inboxAddress}
+                          readOnly
+                          className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 font-mono text-[11.5px] text-ink"
+                          aria-label="Adresse für die Mail-Weiterleitung"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const address = draft.inboxAddress
+                            if (!address) {
+                              return
+                            }
+                            void copyAddress(address, addressRef.current).then((ok) => {
+                              if (!ok) {
+                                return
+                              }
+                              setCopied(true)
+                              window.setTimeout(() => setCopied(false), 1600)
+                            })
+                          }}
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface"
+                        >
+                          {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
+                          {copied ? 'Kopiert' : 'Kopieren'}
+                        </button>
+                      </div>
+                      {replaceOpen ? (
+                        <div className="mt-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2">
+                          <p className="text-[11px] leading-snug text-ink">
+                            Die bisherige Adresse wird deaktiviert. Weiterleitungen an sie kommen danach nicht mehr an.
+                          </p>
+                          <div className="mt-2 flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setReplaceOpen(false)}
+                              className="inline-flex h-7 items-center rounded-lg px-2 text-[12px] text-ink-muted transition-colors hover:bg-surface hover:text-ink"
+                            >
+                              Abbrechen
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraft({ ...draft, inboxAddress: createInboxAddress() })
+                                setCopied(false)
+                                setReplaceOpen(false)
+                              }}
+                              className="inline-flex h-7 items-center rounded-lg border border-warn/50 bg-surface px-2 text-[12px] font-medium text-warn transition-colors hover:bg-warn/10"
+                            >
+                              Neu erzeugen
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, inboxAddress: createInboxAddress() })}
+                      className="mt-2.5 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface text-[12px] font-medium text-ink transition-colors hover:border-accent/40"
+                    >
+                      <Mail size={14} />
+                      Adresse erzeugen
+                    </button>
+                  )}
+                </section>
               )}
-            >
-              <span
-                className={cn(
-                  'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
-                  draft.localOnly ? 'translate-x-4' : 'translate-x-0',
-                )}
-              />
-            </button>
-          </section>
+
+              <section className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3">
+                <ShieldCheck size={16} className={draft.localOnly ? 'text-ok' : 'text-ink-faint'} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12.5px] font-medium text-ink">Nur lokale Verarbeitung</p>
+                  <p className="mt-0.5 text-[10.5px] leading-snug text-ink-faint">
+                    {draft.localOnly
+                      ? 'Nur lokale Ollama-Adresse und keine erkennbaren Cloud-Modelle. Die Verarbeitung hängt vom Ollama-Server ab.'
+                      : 'Der gesamte Chatverlauf darf an einen externen Server gesendet werden.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.localOnly}
+                  aria-label="Nur lokale Verarbeitung"
+                  onClick={() => setDraft({ ...draft, localOnly: !draft.localOnly })}
+                  className={cn(
+                    'relative mt-0.5 h-5 w-9 shrink-0 overflow-hidden rounded-full transition-colors',
+                    draft.localOnly ? 'bg-accent' : 'bg-line-strong',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
+                      draft.localOnly ? 'translate-x-4' : 'translate-x-0',
+                    )}
+                  />
+                </button>
+              </section>
+            </>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-line bg-raised/60 px-4 py-3">

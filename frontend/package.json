@@ -5,6 +5,7 @@
   "type": "module",
   "description": "GUI-Prototyp fuer den lokalen KI-Assistenten zur Dokumentenverwaltung",
   "scripts": {
+    "test": "node --experimental-strip-types --test tests/chat.test.mjs",
     "dev": "vite",
     "dev:clean": "vite --force",
     "build": "tsc --noEmit && vite build",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.19.15",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
