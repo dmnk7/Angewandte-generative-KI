@@ -62,7 +62,7 @@ export function MessageItem({
 
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(message.content.replace(/\[\d+\]/g, ''))
+      await navigator.clipboard.writeText(message.sources.length ? message.content.replace(/\[\d+\]/g, '') : message.content)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
       pushToast({ title: 'Antwort kopiert', tone: 'success' })
@@ -95,7 +95,7 @@ export function MessageItem({
             <span className="animate-dot h-1.5 w-1.5 rounded-full bg-accent [animation-delay:150ms]" />
             <span className="animate-dot h-1.5 w-1.5 rounded-full bg-accent [animation-delay:300ms]" />
           </div>
-          <span className="text-[11.5px] text-ink-muted">Durchsuche lokalen Index und formuliere Antwort</span>
+          <span className="text-[11.5px] text-ink-muted">Antwort wird erstellt …</span>
         </div>
       ) : (
         <div className="pl-8">

@@ -1,7 +1,7 @@
 # GUI-Prototyp
 
 Klickbarer Prototyp der Oberfläche für den lokalen KI-Assistenten (AP 2).
-Die Daten sind Mock-Daten, es gibt noch kein Backend.
+Der Demo-Modus läuft eigenständig. Für den Live-Chat siehe [Projektanleitung](../README.md#entwicklung).
 
 ## Starten
 
@@ -21,7 +21,7 @@ npm run build     # Typprüfung und Produktionsbuild nach dist/
 npm run preview   # gebauten Build lokal ansehen
 ```
 
-## Bedienung
+## Bedienung im Demo-Modus
 
 - **Chat links** – Frage stellen, Antwort streamingweise, jede Aussage mit
   Quellenverweis `[1]`, `[2]`.
@@ -52,13 +52,11 @@ Aktuelle Werte: Grund weiß, Flächen `#f5f9fa`, Text `#0a1f26`, Akzent
 `#0d7a84`. Sobald die exakten Refract-Werte vorliegen, sind das die Zeilen, die
 in `:root` zu tauschen sind.
 
-## Für AP 5 (LLM in der GUI)
+## Chat und Quellen
 
-Alle Daten kommen aus `src/api/assistant.ts`. Die Komponenten kennen nur die
-Funktionen `askAssistant`, `requestSortSuggestions`, `indexDocument`,
-`applySuggestion`, `dismissSuggestion` und `reindexAll`. Für die echte Anbindung
-werden diese Funktionen gegen `fetch`-Aufrufe des FastAPI-Backends getauscht,
-die Rückgabetypen in `src/types.ts` bleiben gleich.
+Die Moduswahl in `src/api/assistant.ts` verbindet die Oberfläche mit `mock.ts` oder `backend.ts`.
+Beide liefern während der Generierung den bisherigen Antworttext und zum Abschluss ein `AskResult`.
+Die Dokumentfunktionen in `mock.ts` bleiben der Demo vorbehalten.
 
 Wichtig für die Quellenanzeige: Jede Quelle braucht `docId`, `page` und
 `snippet`. Der Viewer sucht den Absatz, der den Snippet-Anfang enthält, und

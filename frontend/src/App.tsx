@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AppHeader } from './components/AppHeader'
@@ -8,29 +8,19 @@ import type { PanelTab } from './components/DocumentsPanel'
 import { SettingsDialog } from './components/SettingsDialog'
 import { StructureView } from './components/StructureView'
 import { ToastProvider, useToast } from './components/ui/ToastProvider'
-import {
-  applySuggestion,
-  askAssistant,
-  dismissSuggestion,
-  indexDocument,
-  reindexAll,
-  requestSortSuggestions,
-} from './api/assistant'
+import { applySuggestion, dismissSuggestion, indexDocument, reindexAll, requestSortSuggestions } from './api/mock'
+import { askAssistant } from './api/assistant'
+import { listModels } from './api/backend'
+import type { ModelOption } from './components/Composer'
 import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
 import { pickDirectory } from './lib/pickDirectory'
 import { createId, sleep } from './lib/utils'
-import type {
-  AssistantSettings,
-  ChatMessage,
-  DocumentItem,
-  SortSuggestion,
-  SourceRef,
-  ViewerTarget,
-} from './types'
+import type { AssistantSettings, ChatMessage, DocumentItem, SortSuggestion, SourceRef, ViewerTarget } from './types'
 
 const DEFAULT_SETTINGS: AssistantSettings = {
-  model: 'llama-3.1-8b',
+  demo: true,
+  model: MODEL_OPTIONS[0].id,
   indexFolder: '~/Dokumente',
   extraIndexFolders: [],
   topK: 5,
@@ -41,9 +31,15 @@ const DEFAULT_SETTINGS: AssistantSettings = {
 }
 
 export default function App() {
+  const [demo, setDemo] = useState(() => localStorage.getItem('assistant.mode') !== 'live')
+  function changeMode(next: boolean) {
+    localStorage.setItem('assistant.mode', next ? 'demo' : 'live')
+    setDemo(next)
+  }
+
   return (
-    <ToastProvider>
-      <Workspace />
+    <ToastProvider key={String(demo)}>
+      <Workspace demo={demo} changeMode={changeMode} />
     </ToastProvider>
   )
 }
@@ -60,13 +56,46 @@ function createSystemMessage(content: string, action?: ChatMessage['action']): C
   }
 }
 
-function Workspace() {
+function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boolean) => void }) {
   const { pushToast } = useToast()
 
-  const [documents, setDocuments] = useState<DocumentItem[]>(DOCUMENTS)
+  const [documents, setDocuments] = useState<DocumentItem[]>(demo ? DOCUMENTS : [])
   const [suggestions, setSuggestions] = useState<SortSuggestion[]>([])
-  const [messages, setMessages] = useState<ChatMessage[]>(createStarterMessages)
-  const [settings, setSettings] = useState<AssistantSettings>(DEFAULT_SETTINGS)
+  const [messages, setMessages] = useState<ChatMessage[]>(demo ? createStarterMessages : [])
+  const [settings, setSettings] = useState<AssistantSettings>({
+    ...DEFAULT_SETTINGS,
+    demo,
+    model: demo ? DEFAULT_SETTINGS.model : '',
+  })
+  const [models, setModels] = useState<ModelOption[]>(demo ? MODEL_OPTIONS : [])
+  const [modelStatus, setModelStatus] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const pending = useRef<AbortController | null>(null)
+
+  useEffect(() => () => pending.current?.abort(), [])
+
+  useEffect(() => {
+    if (demo) return
+    const controller = new AbortController()
+    setModelStatus('Modelle werden geladen …')
+    setModels([])
+    listModels(settings.localOnly, controller.signal)
+      .then((options) => {
+        if (controller.signal.aborted) return
+        setModels(options)
+        setModelStatus(options.length ? '' : 'Keine passenden Chatmodelle verfügbar.')
+        setSettings((current) => ({
+          ...current,
+          model: options.find((item) => item.id === current.model)?.id ?? options[0]?.id ?? '',
+        }))
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setModelStatus(error instanceof TypeError ? 'FastAPI nicht erreichbar.' : error.message)
+        }
+      })
+    return () => controller.abort()
+  }, [demo, settings.localOnly, refresh])
 
   const [isAsking, setIsAsking] = useState(false)
   const [isSorting, setIsSorting] = useState(false)
@@ -78,16 +107,15 @@ function Workspace() {
   const [structureOpen, setStructureOpen] = useState(false)
   const [panelWidth, setPanelWidth] = useState(392)
 
-  const chunkCount = useMemo(
-    () => documents.reduce((total, document) => total + document.chunks, 0),
-    [documents],
-  )
+  const chunkCount = useMemo(() => documents.reduce((total, document) => total + document.chunks, 0), [documents])
 
   async function handleAsk(question: string) {
-    if (isAsking) {
+    if (isAsking || !models.length) {
       return
     }
 
+    const controller = new AbortController()
+    pending.current = controller
     const placeholderId = createId('msg')
     const now = new Date().toISOString()
 
@@ -113,20 +141,13 @@ function Workspace() {
     setIsAsking(true)
 
     try {
-      const result = await askAssistant(question, settings)
-      const words = result.text.split(/(?<=\s)/)
-      let accumulated = ''
-
-      for (let index = 0; index < words.length; index += 2) {
-        accumulated += words.slice(index, index + 2).join('')
-        const partial = accumulated
+      const result = await askAssistant(question, settings, messages, controller.signal, (partial) => {
         setMessages((current) =>
           current.map((message) =>
             message.id === placeholderId ? { ...message, content: partial, status: 'streaming' } : message,
           ),
         )
-        await sleep(24)
-      }
+      })
 
       setMessages((current) =>
         current.map((message) =>
@@ -141,14 +162,15 @@ function Workspace() {
             : message,
         ),
       )
-    } catch {
+    } catch (error) {
+      if (controller.signal.aborted) return
       setMessages((current) =>
         current.map((message) =>
           message.id === placeholderId
             ? {
                 ...message,
-                content:
-                  'Die Anfrage ist fehlgeschlagen. Prüfe, ob das lokale Modell geladen ist, und versuche es erneut.',
+                role: 'system',
+                content: error instanceof Error ? error.message : 'Anfrage fehlgeschlagen.',
                 status: 'done',
               }
             : message,
@@ -156,7 +178,7 @@ function Workspace() {
       )
       pushToast({ title: 'Anfrage fehlgeschlagen', description: 'Das Modell hat nicht geantwortet.', tone: 'warn' })
     } finally {
-      setIsAsking(false)
+      if (!controller.signal.aborted) setIsAsking(false)
     }
   }
 
@@ -172,6 +194,10 @@ function Workspace() {
   }
 
   async function handleSort() {
+    if (!demo) {
+      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
+      return
+    }
     if (isSorting) {
       return
     }
@@ -191,10 +217,7 @@ function Workspace() {
 
     setMessages((current) => [
       ...current,
-      createSystemMessage(
-        `${found.length} Sortiervorschläge erzeugt, keine Datei wurde verändert`,
-        'suggestions',
-      ),
+      createSystemMessage(`${found.length} Sortiervorschläge erzeugt, keine Datei wurde verändert`, 'suggestions'),
     ])
     pushToast({
       title: `${found.length} Vorschläge erzeugt`,
@@ -254,9 +277,7 @@ function Workspace() {
     setDocuments((current) =>
       current.map((document) => {
         const match = queue.find((entry) => entry.docId === document.id)
-        return match
-          ? { ...document, folder: match.targetFolder, name: match.targetName ?? document.name }
-          : document
+        return match ? { ...document, folder: match.targetFolder, name: match.targetName ?? document.name } : document
       }),
     )
     setSuggestions([])
@@ -270,6 +291,10 @@ function Workspace() {
   }
 
   async function handleUpload(file: File) {
+    if (!demo) {
+      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
+      return
+    }
     const created = await indexDocument(file)
     setDocuments((current) => [created, ...current])
     setActiveTab('files')
@@ -306,6 +331,10 @@ function Workspace() {
   }
 
   async function handleReindex(folder?: string) {
+    if (!demo) {
+      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
+      return
+    }
     const selected = folder ?? (await pickDirectory())
     if (!selected) {
       return
@@ -328,6 +357,8 @@ function Workspace() {
   }
 
   function handleNewConversation() {
+    pending.current?.abort()
+    setIsAsking(false)
     setMessages([])
     setActiveSourceMarker(null)
   }
@@ -379,6 +410,7 @@ function Workspace() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <AppHeader
+        demo={demo}
         indexFolder={indexLabel}
         indexTitle={indexTitle}
         documentCount={documents.length}
@@ -402,69 +434,87 @@ function Workspace() {
           }}
         />
       ) : (
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
-          <ChatPanel
-            messages={messages}
-            documents={documents}
-            isAsking={isAsking}
-            indexFolder={indexLabel}
-            indexTitle={indexTitle}
-            model={settings.model}
-            modelOptions={MODEL_OPTIONS}
-            onModelChange={(model) => setSettings((current) => ({ ...current, model }))}
-            activeSourceMarker={activeSourceMarker}
-            onAsk={handleAsk}
-            onPickIndexFolder={() => void handleReindex()}
-            onSelectSource={handleSelectSource}
-            onUpload={handleUpload}
-            onCommand={handleCommand}
-            onOpenSuggestions={() => setActiveTab('suggestions')}
-          />
-        </div>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            {!demo && (
+              <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-xs text-ink-muted">
+                <span role="status">{modelStatus || 'Ollama · Chat ohne Dokumentzugriff'}</span>
+                <button className="text-accent" onClick={() => setRefresh(refresh + 1)}>
+                  Modelle aktualisieren
+                </button>
+              </div>
+            )}
+            <ChatPanel
+              demo={demo}
+              messages={messages}
+              documents={documents}
+              isAsking={isAsking}
+              indexFolder={indexLabel}
+              indexTitle={indexTitle}
+              model={models.length ? settings.model : ''}
+              modelOptions={models}
+              onModelChange={(model) => setSettings((current) => ({ ...current, model }))}
+              activeSourceMarker={activeSourceMarker}
+              onAsk={handleAsk}
+              onPickIndexFolder={() => void handleReindex()}
+              onSelectSource={handleSelectSource}
+              onUpload={handleUpload}
+              onCommand={handleCommand}
+              onOpenSuggestions={() => setActiveTab('suggestions')}
+            />
+          </div>
 
-        <div
-          onPointerDown={handleResizeStart}
-          role="separator"
-          aria-orientation="vertical"
-          className="hidden w-1 shrink-0 cursor-col-resize transition-colors hover:bg-accent/40 md:block"
-        />
+          {demo && (
+            <>
+              <div
+                onPointerDown={handleResizeStart}
+                role="separator"
+                aria-orientation="vertical"
+                className="hidden w-1 shrink-0 cursor-col-resize transition-colors hover:bg-accent/40 md:block"
+              />
 
-        <div className="hidden shrink-0 md:block" style={{ width: panelWidth }}>
-          <DocumentsPanel
-            documents={documents}
-            suggestions={suggestions}
-            activeTab={activeTab}
-            viewer={viewerTarget}
-            busySuggestionId={busySuggestionId}
-            isSorting={isSorting}
-            onTabChange={setActiveTab}
-            onOpenDocument={(target) => {
-              setActiveTab('files')
-              setViewerTarget(target)
-              setActiveSourceMarker(target.marker ?? null)
-            }}
-            onCloseDocument={() => setViewerTarget(null)}
-            onApplySuggestion={handleApplySuggestion}
-            onDismissSuggestion={handleDismissSuggestion}
-            onApplyAll={handleApplyAll}
-            onUpload={handleUpload}
-            onToast={(title, description) => pushToast({ title, description })}
-          />
+              <div className="hidden shrink-0 md:block" style={{ width: panelWidth }}>
+                <DocumentsPanel
+                  documents={documents}
+                  suggestions={suggestions}
+                  activeTab={activeTab}
+                  viewer={viewerTarget}
+                  busySuggestionId={busySuggestionId}
+                  isSorting={isSorting}
+                  onTabChange={setActiveTab}
+                  onOpenDocument={(target) => {
+                    setActiveTab('files')
+                    setViewerTarget(target)
+                    setActiveSourceMarker(target.marker ?? null)
+                  }}
+                  onCloseDocument={() => setViewerTarget(null)}
+                  onApplySuggestion={handleApplySuggestion}
+                  onDismissSuggestion={handleDismissSuggestion}
+                  onApplyAll={handleApplyAll}
+                  onUpload={handleUpload}
+                  onToast={(title, description) => pushToast({ title, description })}
+                />
+              </div>
+            </>
+          )}
         </div>
-      </div>
       )}
 
       <SettingsDialog
+        models={models}
         open={settingsOpen}
         settings={settings}
         onClose={() => setSettingsOpen(false)}
         onIndexFolderChange={applyIndexFolders}
         onSave={(next) => {
+          if (next.demo !== demo) {
+            changeMode(next.demo)
+            return
+          }
           flushSync(() => setSettings(next))
           setSettingsOpen(false)
           pushToast({ title: 'Einstellungen gespeichert', tone: 'success' })
-          void handleReindex(next.indexFolder)
+          if (demo) void handleReindex(next.indexFolder)
         }}
       />
     </div>

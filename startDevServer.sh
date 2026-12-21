@@ -11,9 +11,9 @@ if [[ ! -d "$FRONTEND" ]]; then
   exit 1
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "Fehler: python3 ist nicht installiert." >&2
-  exit 1
+# Prefer a project-local Node installation when available.
+if [[ -x "$ROOT/.node/node_modules/.bin/node" ]]; then
+  export PATH="$ROOT/.node/node_modules/.bin:$PATH"
 fi
 
 if ! command -v node >/dev/null 2>&1; then
@@ -23,6 +23,17 @@ fi
 
 if ! command -v npm >/dev/null 2>&1; then
   echo "Fehler: npm ist nicht installiert." >&2
+  exit 1
+fi
+
+if [[ "${1:-}" == "--demo" ]]; then
+  cd "$FRONTEND"
+  npm install
+  exec npm run dev
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Fehler: python3 ist nicht installiert." >&2
   exit 1
 fi
 
@@ -43,5 +54,10 @@ cd "$FRONTEND"
 echo "Installiere npm-Abhängigkeiten …"
 npm install
 
+echo "Starte FastAPI (http://127.0.0.1:8000) …"
+python -m uvicorn backend.main:app --app-dir "$ROOT" --host 127.0.0.1 --port 8000 &
+API_PID=$!
+trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+
 echo "Starte Dev-Server (http://127.0.0.1:5173) …"
-exec npm run dev
+npm run dev
