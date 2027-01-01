@@ -79,3 +79,10 @@ test('upload limits accept whole values in range and reject corrupted preference
     }
   }
 })
+
+test('PDF processing defaults to automatic and rejects unknown modes', async () => {
+  const { defaultLimits, validLimits } = await import('../src/lib/uploadLimits.ts')
+  assert.equal(defaultLimits.pdfMode, 'auto')
+  for (const pdfMode of ['auto', 'vision', 'text']) assert(validLimits({ ...defaultLimits, pdfMode }))
+  assert.equal(validLimits({ ...defaultLimits, pdfMode: 'other' }), false)
+})

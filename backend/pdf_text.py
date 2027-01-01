@@ -64,10 +64,10 @@ def read_pages(path: Path) -> list[dict]:
             pdf.close()
 
 
-def _read_page(page, number: int) -> dict:
+def _read_page(page, number: int, *, allow_ocr=True) -> dict:
     textpage = page.get_textpage()
     words, centers, sideways = _embedded_words(textpage)
-    found = _missing_words(page, centers) if Vision and _needs_ocr(page, words) else []
+    found = _missing_words(page, centers) if allow_ocr and Vision and _needs_ocr(page, words) else []
 
     # Gedrehte Seiten haben andere Koordinaten als ihr Bild, dort zählt die Lesereihenfolge.
     if page.get_rotation() and words:

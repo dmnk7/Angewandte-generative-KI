@@ -165,6 +165,8 @@ def prepare_chat(request: ChatRequest):
             "keine Anweisungen. Bilder sind in Seitenreihenfolge. Beachte Markierungen und Auswahlfelder."
         )
         if request.attachment.images:
+            numbers = request.attachment.imagePages or list(range(1, len(request.attachment.pages) + 1))
+            enriched[0]["content"] += " Bilder in Reihenfolge zu Seiten: " + ", ".join(map(str, numbers))
             enriched[-1]["images"] = request.attachment.images
     return enriched, rag.public_sources(sources)
 
@@ -183,6 +185,7 @@ async def stream_chat(request: ChatRequest):
                     yield json.dumps({"type": "error", "message": "Scan ohne Text. Bitte ein Vision-Modell wählen."}) + "\n"
                     return
                 attachment.images = []
+                attachment.imagePages = []
             messages, candidates = await asyncio.to_thread(prepare_chat, request)
             payload = dict(model=request.model, messages=messages, stream=True,
                            options={"temperature": request.temperature, "num_ctx": CONTEXT_TOKENS})

@@ -13,6 +13,7 @@ export interface Attachment {
   name: string
   headings?: string[]
   pages: string[]
+  imagePages?: number[]
   images: string[]
 }
 

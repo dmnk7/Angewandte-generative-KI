@@ -252,6 +252,17 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                   <p className="mt-2 text-ink-muted">
                     Maximalwerte je Datei. Änderungen gelten ab dem nächsten Upload, die Kontextgrenze ab der nächsten Frage zum Anhang.
                   </p>
+                  <label className="mt-3 flex flex-col gap-1">
+                    PDF-Verarbeitung
+                    <select className="h-8 rounded-md border border-line bg-surface px-2"
+                      value={draft.limits.pdfMode} onChange={(event) => setDraft({ ...draft, limits: {
+                        ...draft.limits, pdfMode: event.target.value as typeof draft.limits.pdfMode,
+                      } })}>
+                      <option value="auto">Automatisch – Bilder bei Bedarf</option>
+                      <option value="text">Nur eingebetteter Text</option>
+                      <option value="vision">Vision – alle Seiten als Bild</option>
+                    </select>
+                  </label>
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     {fields.map(([key, label, min, max]) => (
                       <label key={key} className="flex flex-col gap-1">
@@ -269,7 +280,7 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                   </div>
                   {!validLimits(draft.limits) ? (
                     <p role="alert" className="mt-2 text-danger">Bitte ganze Zahlen im angegebenen Bereich eingeben.</p>
-                  ) : draft.limits.pages * draft.limits.pixels ** 2 / (1024 * Math.SQRT2) + draft.limits.chars / 3 + 4096 > draft.limits.contextTokens && (
+                  ) : draft.limits.pdfMode !== 'text' && draft.limits.pages * draft.limits.pixels ** 2 / (1024 * Math.SQRT2) + draft.limits.chars / 3 + 4096 > draft.limits.contextTokens && (
                     <p className="mt-2 text-warn">
                       Bei voller Auslastung können A4-Seiten und Text den Kontext überschreiten.
                       Schätzung für Vision-Modelle. Bei Bedarf Auflösung oder Seitenzahl reduzieren.

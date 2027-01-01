@@ -263,3 +263,39 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.calls[-1].content)["options"]["num_ctx"], 4096)
         self.payload["contextTokens"] = 0
         self.assertEqual((await self.api.post("/api/chat", json=self.payload)).status_code, 422)
+
+    async def test_pdf_modes(self):
+        from test_rag import write_pdf
+        path = Path(self.data) / "plain.pdf"
+        write_pdf(path, "Invoice 123")
+        for mode, expected in [("auto", []), ("text", []), ("vision", [1])]:
+            response = await self.api.post("/api/documents", params={"pdfMode": mode},
+                                           files={"file": (path.name, path.read_bytes())})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["imagePages"], expected)
+            self.assertIn("Invoice", response.json()["pages"][0])
+        scan = Path(__file__).parent / "manual" / "shape.pdf"
+        response = await self.api.post("/api/documents?pdfMode=text", files={"file": ("scan.pdf", scan.read_bytes())})
+        self.assertEqual(response.status_code, 422)
+
+    async def test_auto_associates_images_with_original_page_numbers(self):
+        import io
+        import pypdfium2 as pdfium
+        from test_rag import write_pdf
+
+        path = Path(self.data) / "plain.pdf"
+        write_pdf(path, "Invoice 123")
+        stream = io.BytesIO()
+        with pdfium.PdfDocument(path) as mixed, pdfium.PdfDocument(Path(__file__).parent / "manual" / "shape.pdf") as scan:
+            mixed.import_pages(scan)
+            mixed.save(stream)
+        with patch("backend.pdf_text.Vision", None):
+            result = await self.api.post("/api/documents", files={"file": ("mix.pdf", stream.getvalue())})
+        self.assertEqual(result.status_code, 200)
+        doc = result.json()
+        self.assertEqual(doc["imagePages"], [2])
+        self.assertEqual(len(doc["images"]), 1)
+        self.tags[0]["capabilities"] = ["completion", "vision"]
+        self.payload["attachment"] = doc
+        self.assertEqual((await self.chat())[-1]["type"], "done")
+        self.assertIn("Seiten: 2", json.loads(self.calls[-1].content)["messages"][0]["content"])

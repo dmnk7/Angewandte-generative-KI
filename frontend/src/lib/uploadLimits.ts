@@ -1,4 +1,6 @@
+export type PdfMode = 'auto' | 'text' | 'vision'
 export const defaultLimits = {
+  pdfMode: 'auto' as PdfMode,
   fileMiB: 20,
   pages: 16,
   chars: 24000,
@@ -8,7 +10,7 @@ export const defaultLimits = {
 }
 export type UploadLimits = typeof defaultLimits
 
-export const fields: [keyof UploadLimits, string, number, number][] = [
+export const fields: [Exclude<keyof UploadLimits, 'pdfMode'>, string, number, number][] = [
   ['fileMiB', 'Dateigröße (MiB)', 1, 128],
   ['pages', 'PDF-Seiten', 1, 128],
   ['chars', 'Textzeichen', 1, 500000],
@@ -18,14 +20,18 @@ export const fields: [keyof UploadLimits, string, number, number][] = [
 ]
 
 export function validLimits(limits: UploadLimits) {
-  return fields.every(([key, , min, max]) => Number.isInteger(limits[key]) && limits[key] >= min && limits[key] <= max)
+  return (
+    ['auto', 'text', 'vision'].includes(limits.pdfMode) &&
+    fields.every(([key, , min, max]) => Number.isInteger(limits[key]) && limits[key] >= min && limits[key] <= max)
+  )
 }
 
 export const limitsKey = 'assistant.uploadLimits'
 export function readLimits(): UploadLimits {
   try {
     const saved = JSON.parse(localStorage.getItem(limitsKey) ?? 'null')
-    return saved && validLimits(saved) ? saved : defaultLimits
+    const merged = { ...defaultLimits, ...saved }
+    return validLimits(merged) ? merged : defaultLimits
   } catch {
     return defaultLimits
   }
