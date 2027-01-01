@@ -53,6 +53,8 @@ export function Composer({
       ? filterCommands(slashQuery).filter(({ id }) => demo || id === 'new' || id === 'settings' || id === 'reindex')
       : []
   const menuOpen = slashQuery !== null && matches.length > 0 && !menuDismissed
+  const selectedModel = modelOptions.find((option) => option.id === model)
+  const selectedModelLabel = selectedModel ? `${selectedModel.label} — ${selectedModel.size}` : ''
 
   useEffect(() => {
     setMenuDismissed(false)
@@ -153,8 +155,8 @@ export function Composer({
           className="app-scroll block w-full resize-none bg-transparent px-3 pt-2.5 text-[13.5px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none"
         />
 
-        <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-0.5">
-          <div className="flex items-center gap-0.5">
+        <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5 pt-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
             {demo ? (
               <>
                 <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />
@@ -181,12 +183,13 @@ export function Composer({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex items-center">
+          <div className="flex min-w-0 shrink-0 items-center gap-1.5">
+            <div className="relative flex w-44 max-w-44 shrink-0 items-center">
               <select
                 value={model}
                 onChange={(event) => onModelChange(event.target.value)}
-                className="h-7 cursor-pointer appearance-none rounded-lg border border-line bg-raised pl-2 pr-7 text-[11.5px] text-ink transition-colors hover:border-line-strong focus:outline-none"
+                title={selectedModelLabel}
+                className="h-7 w-full min-w-0 max-w-full cursor-pointer appearance-none overflow-hidden text-ellipsis whitespace-nowrap rounded-lg border border-line bg-raised pl-2 pr-7 text-[11.5px] text-ink transition-colors hover:border-line-strong focus:outline-none"
                 aria-label="Sprachmodell wählen"
               >
                 {modelOptions.map((option) => (
