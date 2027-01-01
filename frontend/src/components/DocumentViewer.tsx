@@ -86,6 +86,7 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
   }, [page, document.id, target?.snippet])
 
   const currentPage = document.pageText[page - 1]
+  const spreadsheet = document.fileUrl && ['XLSX', 'ODS', 'CSV'].includes(document.kind)
   const highlightIndex = findHighlight(currentPage, target?.snippet)
   const zoom = ZOOM_STEPS[zoomIndex]
 
@@ -161,22 +162,40 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
               </h3>
             ) : null}
 
-            <div className="space-y-3 whitespace-pre-wrap font-serif leading-[1.75] text-neutral-800">
-              {currentPage?.paragraphs.map((paragraph, index) =>
-                index === highlightIndex ? (
-                  <p key={index}>
-                    <mark
-                      ref={highlightRef as React.RefObject<HTMLElement>}
-                      className="rounded-[2px] bg-[#ffe58a] px-0.5 py-0.5 text-neutral-900"
-                    >
-                      {paragraph}
-                    </mark>
-                  </p>
-                ) : (
-                  <p key={index}>{paragraph}</p>
-                ),
-              )}
-            </div>
+            {spreadsheet ? (
+              <div className="overflow-x-auto">
+                <table className="min-w-full border-collapse text-left text-[0.9em]">
+                  <tbody>
+                    {currentPage?.paragraphs.map((row, index) => (
+                      <tr key={index} className={index === highlightIndex ? 'bg-[#ffe58a]' : index === 0 ? 'bg-neutral-100 font-semibold' : ''}>
+                        {row.split('\t').map((value, col) => (
+                          <td key={col} className="max-w-64 border border-neutral-200 px-2 py-1 align-top break-words">
+                            {value}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="space-y-3 whitespace-pre-wrap font-serif leading-[1.75] text-neutral-800">
+                {currentPage?.paragraphs.map((paragraph, index) =>
+                  index === highlightIndex ? (
+                    <p key={index}>
+                      <mark
+                        ref={highlightRef as React.RefObject<HTMLElement>}
+                        className="rounded-[2px] bg-[#ffe58a] px-0.5 py-0.5 text-neutral-900"
+                      >
+                        {paragraph}
+                      </mark>
+                    </p>
+                  ) : (
+                    <p key={index}>{paragraph}</p>
+                  ),
+                )}
+              </div>
+            )}
 
             <div className="mt-10 border-t border-neutral-200 pt-2 text-center text-[0.68em] text-neutral-500">
               {currentPage?.heading && document.kind !== 'PDF' ? 'Abschnitt' : 'Seite'} {page} von {totalPages}

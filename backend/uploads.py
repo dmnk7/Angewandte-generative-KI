@@ -122,7 +122,8 @@ def upload(file: UploadFile, limits: UploadLimits = Depends()):
             raise HTTPException(422, "Datei konnte nicht gelesen werden. Format und Passwortschutz prüfen.") from exc
         if len(records) > MAX_PAGES:
             raise HTTPException(413, f"Maximal {MAX_PAGES} Abschnitte. Bitte Ordner indexieren.")
-        pages = ["\n\n".join(record["paragraphs"]) for record in records]
+        separator = "\n" if suffix in (".csv", ".xlsx", ".ods") else "\n\n"
+        pages = [separator.join(record["paragraphs"]) for record in records]
         headings = [record.get("heading", "") for record in records]
         images = []
     else:

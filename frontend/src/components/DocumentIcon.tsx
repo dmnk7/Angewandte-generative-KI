@@ -6,6 +6,7 @@ const KIND_MAP: Record<DocKind, { Icon: typeof FileText; label: string }> = {
   PDF: { Icon: FileText, label: 'PDF' },
   ODT: { Icon: FileType, label: 'Writer' },
   DOCX: { Icon: FileType, label: 'Word' },
+  ODS: { Icon: FileSpreadsheet, label: 'Calc' },
   XLSX: { Icon: FileSpreadsheet, label: 'Tabelle' },
   CSV: { Icon: FileSpreadsheet, label: 'CSV' },
   MD: { Icon: FileCode, label: 'Markdown' },

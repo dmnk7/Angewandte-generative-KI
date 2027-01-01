@@ -66,3 +66,34 @@ class OfficeTests(unittest.TestCase):
           </table:table-cell></table:table-row></table:table>""")
         doc = self.verify("example.odt", data, "Vertrag", "ODT-3952")
         self.assertIn("Ein Test", doc.pages[0])
+
+    def test_xlsx(self):
+        from openpyxl import Workbook
+        book = Workbook()
+        book.active.append(["Andere Daten"])
+        sheet = book.create_sheet("Reisen")
+        sheet.append(["Ziel", "Code", "Preis"])
+        sheet.append(["Bonn", "ZUG-7825", "=5+5"])
+        data = BytesIO()
+        book.save(data)
+        doc = self.verify("reise.xlsx", data.getvalue(), "Reisen · A1:C2", "ZUG-7825")
+        self.assertIn("Formel: =5+5", doc.pages[1])
+        self.assertIn("Ziel\tCode", doc.pages[1])
+
+    def test_ods(self):
+        data = odf("spreadsheet", """<table:table table:name="Lager"><table:table-row>
+            <table:table-cell><text:p>Art</text:p></table:table-cell>
+            <table:table-cell><text:p>Menge</text:p></table:table-cell></table:table-row>
+            <table:table-row table:number-rows-repeated="2">
+            <table:table-cell><text:p>BOX-4592</text:p></table:table-cell>
+            <table:table-cell office:value="42"/>
+            <table:table-cell table:number-columns-repeated="1000000"/></table:table-row>
+            <table:table-row table:number-rows-repeated="1000000"/></table:table>""")
+        doc = self.verify("lager.ods", data, "Lager · A1:B3", "BOX-4592")
+        self.assertIn("3\tBOX-4592\t42", doc.pages[0])
+
+    def test_csv(self):
+        data = "Code;Betrag\n" + "Test;25,00\n" * 19 + "INV-7335;43,99\n"
+        doc = self.verify("zahlen.csv", data.encode(), "CSV · A21:B21", "INV-7335")
+        self.assertIn("Code\tBetrag", doc.pages[1])
+        self.assertIn("43,99", doc.pages[1])

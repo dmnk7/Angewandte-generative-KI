@@ -26,7 +26,7 @@ KIND_BY_SUFFIX = {".pdf": "PDF", **readers.KINDS}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".chroma", "data"}
 MAX_FILE_BYTES = 40_000_000
 # Erhöhen, wenn sich das Einlesen ändert. Sonst bleiben alte Texte unveränderter Dateien stehen.
-READER_VERSION = 4
+READER_VERSION = 5
 # Obergrenze für den Modellkontext, passend zu CONTEXT_TOKENS in main.py.
 CONTEXT_CHARS = 9000
 SNIPPET_CHARS = 320
@@ -144,7 +144,13 @@ def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
                 text = _page_text(page)
                 if not text:
                     continue
-                for offset, piece in enumerate(splitter.split_text(text)):
+                pieces = splitter.split_text(text)
+                if record["kind"] in ("CSV", "XLSX", "ODS"):
+                    # Include worksheet and header even when a row is retrieved alone.
+                    header = page["paragraphs"][0]
+                    pieces = [page["heading"] + "\n" + ("" if part.startswith(header) else header + "\n") + part
+                              for part in pieces]
+                for offset, piece in enumerate(pieces):
                     chunk_id = f"{record['id']}:{page['number']}:{offset}"
                     chunks.append(Document(
                         page_content=piece,

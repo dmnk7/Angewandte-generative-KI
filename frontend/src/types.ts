@@ -1,4 +1,4 @@
-export type DocKind = 'PDF' | 'DOCX' | 'ODT' | 'XLSX' | 'MD' | 'CSV' | 'EML' | 'TXT'
+export type DocKind = 'PDF' | 'DOCX' | 'ODT' | 'XLSX' | 'ODS' | 'MD' | 'CSV' | 'EML' | 'TXT'
 
 export type IndexStatus = 'attached' | 'indexed' | 'indexing' | 'excluded' | 'failed'
 

@@ -358,6 +358,7 @@ const KIND_BY_EXTENSION: Record<string, DocKind> = {
   odt: 'ODT',
   doc: 'DOCX',
   xlsx: 'XLSX',
+  ods: 'ODS',
   xls: 'XLSX',
   csv: 'CSV',
   md: 'MD',
