@@ -1,4 +1,4 @@
-import type { AskResult, AssistantSettings, ChatMessage } from '../types'
+import type { AskResult, AssistantSettings, ChatMessage, DocumentItem } from '../types'
 import type { ModelOption } from '../components/Composer'
 
 async function request(path: string, init: RequestInit) {
@@ -15,12 +15,50 @@ export async function listModels(localOnly: boolean, signal: AbortSignal): Promi
   return (await response.json()).models
 }
 
+export interface IndexStatus {
+  folders: string[]
+  documents: number
+  chunks: number
+  embeddingModel: string | null
+  ready: boolean
+}
+
+export async function getIndexStatus(signal: AbortSignal): Promise<IndexStatus> {
+  const response = await request('/api/index', { signal })
+  return response.json()
+}
+
+export async function listDocuments(signal: AbortSignal): Promise<DocumentItem[]> {
+  const response = await request('/api/documents', { signal })
+  return (await response.json()).documents
+}
+
+export async function indexFolders(
+  folders: string[],
+  chunkSize: number,
+  localOnly: boolean,
+  signal?: AbortSignal,
+): Promise<{ folders: string[]; documents: number; chunks: number; failed: number }> {
+  const response = await request('/api/index', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folders, chunkSize, localOnly }),
+    signal,
+  })
+  return response.json()
+}
+
 export function conversation(history: ChatMessage[], question: string) {
   const messages = []
   for (const [index, reply] of history.entries()) {
     const prompt = history[index - 1]
     if (reply.role === 'assistant' && reply.status === 'done' && prompt?.role === 'user') {
-      messages.push({ role: 'user', content: prompt.content }, { role: 'assistant', content: reply.content })
+      // Nur Verweise übertragen. Den aktuellen Text lädt das Backend aus dem lokalen Index.
+      const sources = reply.sources.map(({ docId, page }) => ({ docId, page }))
+      messages.push(
+        { role: 'user', content: prompt.content },
+        { role: 'assistant', content: reply.content, ...(sources.length ? { sources } : {}) },
+      )
     }
   }
   return [...messages, { role: 'user', content: question }]

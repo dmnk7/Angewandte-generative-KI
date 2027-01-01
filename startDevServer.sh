@@ -54,10 +54,26 @@ cd "$FRONTEND"
 echo "Installiere npm-Abhängigkeiten …"
 npm install
 
+if lsof -nP -iTCP:8000 -sTCP:LISTEN >/dev/null 2>&1 || lsof -nP -iTCP:5173 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "Fehler: Port 8000 oder 5173 ist schon belegt. Beende die alte Instanz, bevor du neu startest." >&2
+  exit 1
+fi
+
 echo "Starte FastAPI (http://127.0.0.1:8000) …"
 python -m uvicorn backend.main:app --app-dir "$ROOT" --host 127.0.0.1 --port 8000 &
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+
+for _ in $(seq 1 50); do
+  if curl -sf "http://127.0.0.1:8000/api/index" >/dev/null; then
+    break
+  fi
+  if ! kill -0 "$API_PID" 2>/dev/null; then
+    echo "Fehler: FastAPI ist nicht gestartet." >&2
+    exit 1
+  fi
+  sleep 0.2
+done
 
 echo "Starte Dev-Server (http://127.0.0.1:5173) …"
 npm run dev

@@ -48,6 +48,47 @@ async def models(client: httpx.AsyncClient, local_only: bool, selected=None):
         yield entry
 
 
+PREFERRED_EMBEDDINGS = (
+    "nomic-embed-text",
+    "bge-m3",
+    "mxbai-embed-large",
+    "embeddinggemma",
+    "all-minilm",
+    "nomic-embed-text:latest",
+)
+
+
+async def embedding_model(client: httpx.AsyncClient, local_only: bool):
+    check_endpoint(client.base_url, local_only)
+    response = await client.get("/api/tags", timeout=10)
+    response.raise_for_status()
+    entries = response.json()["models"]
+    if not isinstance(entries, list):
+        raise ValueError("Invalid model list")
+
+    found = []
+    for entry in entries:
+        name = entry["name"]
+        if local_only and is_remote(entry, name):
+            continue
+        capabilities = entry.get("capabilities")
+        if capabilities is None:
+            info = await client.post("/api/show", json={"model": name}, timeout=10)
+            if info.is_success:
+                details = info.json()
+                capabilities = details.get("capabilities")
+                if local_only and is_remote(details, name):
+                    continue
+        if capabilities and "embedding" in capabilities:
+            found.append(name)
+
+    for preferred in PREFERRED_EMBEDDINGS:
+        for name in found:
+            if name == preferred or name.startswith(f"{preferred}:"):
+                return name
+    return found[0] if found else None
+
+
 async def chat_events(client: httpx.AsyncClient, payload: dict):
     async with client.stream("POST", "/api/chat", json=payload) as response:
         response.raise_for_status()

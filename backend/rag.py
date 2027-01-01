@@ -1,0 +1,467 @@
+"""Lokale RAG-Pipeline: Ordner einlesen, vektorisieren, Passagen finden."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_ollama import OllamaEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from . import hybrid, pdf_text
+
+DATA_DIR = Path(os.getenv("ASSISTANT_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
+CATALOG_PATH = DATA_DIR / "index.json"
+CHROMA_DIR = DATA_DIR / "chroma"
+COLLECTION = "documents"
+KIND_BY_SUFFIX = {
+    ".pdf": "PDF",
+    ".txt": "TXT",
+    ".md": "MD",
+    ".csv": "CSV",
+    ".eml": "EML",
+}
+SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".chroma", "data"}
+MAX_FILE_BYTES = 40_000_000
+# Erhöhen, wenn sich das Einlesen ändert. Sonst bleiben alte Texte unveränderter Dateien stehen.
+READER_VERSION = 3
+# Obergrenze für den Modellkontext, passend zu CONTEXT_TOKENS in main.py.
+CONTEXT_CHARS = 9000
+SNIPPET_CHARS = 320
+CITATION = re.compile(r"\[([0-9]+(?:\s*,\s*[0-9]+)*)\]")
+# Kurz halten: Kleine Modelle verweigern bei vielen Regeln Antworten, die im Kontext stehen.
+SYSTEM_PROMPT = (
+    "Du beantwortest Fragen zu den Dokumenten des Nutzers, auf Deutsch und nur anhand dieser Dokumente. "
+    "Lies Dokumente wie ein Mensch: Der Name im Adressfeld einer Rechnung (oft nach „An“) ist der Kunde, "
+    "er hat die aufgeführten Artikel oder Leistungen gekauft. Der Absender ist der Verkäufer. "
+    "Nenne alle zutreffenden Einträge vollständig mit Menge und Bezeichnung. "
+    "Zitiere nur die passenden Quellen der aktuellen Frage mit ihrer Nummer in eckigen Klammern, z. B. [1]. "
+    "Nur wenn wirklich kein Dokument die Angabe enthält, sage ohne Quellenverweis, dass sie fehlt."
+)
+QUESTION_TEMPLATE = (
+    "Dokumente:\n\n{context}\n\n---\n"
+    "Suche zuerst das Dokument, das zur Frage passt, und beantworte sie daraus vollständig.\n"
+    "Frage: {question}"
+)
+
+_lock = threading.Lock()
+_index_lock = threading.Lock()
+_catalog: dict = {"folders": [], "documents": [], "chunks": 0, "embeddingModel": None, "chunkSize": 800}
+_store: Chroma | None = None
+_keywords: hybrid.KeywordIndex | None = None
+_embeddings: Embeddings | None = None
+_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+
+
+class IndexProblem(ValueError):
+    """Fehler, den die Oberfläche als verständliche Meldung zeigen kann."""
+
+
+def configure(data_dir: Path | str, base_url: str | None = None, embeddings: Embeddings | None = None):
+    """Setzt Speicherort und optional eine Embedding-Funktion, vor allem für Tests."""
+    global DATA_DIR, CATALOG_PATH, CHROMA_DIR, _store, _embeddings, _base_url, _catalog
+    with _lock:
+        DATA_DIR = Path(data_dir)
+        CATALOG_PATH = DATA_DIR / "index.json"
+        CHROMA_DIR = DATA_DIR / "chroma"
+        _clear_keywords()
+        _store = None
+        _embeddings = embeddings
+        if base_url:
+            _base_url = base_url
+        _catalog = _read_catalog()
+
+
+def snapshot():
+    with _lock:
+        documents = [_public_document(item, include_pages=False) for item in _catalog["documents"]]
+        return {
+            "folders": list(_catalog.get("folders") or []),
+            "documents": len(_catalog["documents"]),
+            "chunks": int(_catalog.get("chunks") or 0),
+            "embeddingModel": _catalog.get("embeddingModel"),
+            "ready": bool(_catalog["documents"]),
+            "items": documents,
+        }
+
+
+def list_documents():
+    with _lock:
+        return [_public_document(item, include_pages=True) for item in _catalog["documents"]]
+
+
+def get_document(doc_id: str):
+    with _lock:
+        for item in _catalog["documents"]:
+            if item["id"] == doc_id:
+                return _public_document(item, include_pages=True)
+    return None
+
+
+def document_path(doc_id: str) -> Path | None:
+    """Originaldatei eines indexierten Dokuments. Andere Pfade sind nicht erreichbar."""
+    with _lock:
+        for item in _catalog["documents"]:
+            if item["id"] == doc_id:
+                path = Path(item["path"])
+                return path if path.is_file() else None
+    return None
+
+
+def build_index(folders: list[str], chunk_size: int, embedding_model: str):
+    with _index_lock:
+        return _build_index(folders, chunk_size, embedding_model)
+
+
+def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
+    global _catalog, _store
+    resolved = [_resolve_folder(folder) for folder in folders]
+    display = [_display_path(path) for path in resolved]
+    embeddings = _embeddings or OllamaEmbeddings(model=embedding_model, base_url=_base_url)
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=max(40, chunk_size // 8),
+        # Ohne "" als letzte Stufe wird nie mitten im Wort getrennt.
+        separators=["\n\n", "\n", ". ", " "],
+    )
+    with _lock:
+        known = {item["path"]: item for item in _catalog["documents"]}
+
+    records = []
+    chunks: list[Document] = []
+    ids: list[str] = []
+
+    for root, shown in zip(resolved, display):
+        for path in _iter_files(root):
+            record = _read_document(path, root, shown, known.get(str(path)))
+            records.append(record)
+            if record["status"] != "indexed":
+                continue
+            page_chunks = 0
+            for page in record["pageText"]:
+                text = _page_text(page)
+                if not text:
+                    continue
+                for offset, piece in enumerate(splitter.split_text(text)):
+                    chunk_id = f"{record['id']}:{page['number']}:{offset}"
+                    chunks.append(Document(
+                        page_content=piece,
+                        metadata={
+                            "docId": record["id"],
+                            "page": page["number"],
+                            "name": record["name"],
+                            "folder": record["folder"],
+                            "source": str(path),
+                        },
+                    ))
+                    ids.append(chunk_id)
+                    page_chunks += 1
+            record["chunks"] = page_chunks
+            if page_chunks == 0:
+                record["status"] = "failed"
+                record["excerpt"] = "Aus dieser Datei ließ sich kein Text gewinnen."
+
+    with _lock:
+        _reset_store()
+        store = _open_store(embeddings)
+        if chunks:
+            store.add_documents(documents=chunks, ids=ids)
+        catalog = {
+            "folders": display,
+            "documents": records,
+            "chunks": len(chunks),
+            "embeddingModel": embedding_model if _embeddings is None else "test",
+            "chunkSize": chunk_size,
+        }
+        _write_catalog(catalog)
+        _catalog = catalog
+        _store = store
+
+    return {
+        "folders": display,
+        "documents": len(records),
+        "chunks": len(chunks),
+        "embeddingModel": _catalog["embeddingModel"],
+        "failed": sum(1 for item in records if item["status"] == "failed"),
+    }
+
+
+def retrieve_sources(question: str, top_k: int, *, follow_up: hybrid.FollowUp | None = None):
+    global _store, _keywords
+    question = question.strip()
+    if not question:
+        return []
+    with _lock:
+        if not _catalog["documents"] or not _catalog.get("chunks"):
+            return []
+        if _store is None:
+            model = _catalog.get("embeddingModel")
+            if _embeddings is None and not model:
+                return []
+            _store = _open_store(_embeddings or OllamaEmbeddings(model=model, base_url=_base_url))
+        if _keywords is None:
+            _keywords = hybrid.KeywordIndex(_store)
+        if follow_up and follow_up.pages:
+            # Keine Texte oder Pfade aus dem Chat übernehmen. Alte Verweise können inzwischen
+            # durch einen Ordnerwechsel oder eine Neuindexierung ungültig geworden sein.
+            indexed = {item["id"]: item["pageCount"] for item in _catalog["documents"] if item["status"] == "indexed"}
+            pages = tuple((key, page) for key, page in follow_up.pages
+                          if 1 <= page <= indexed.get(key, 0))
+            follow_up = hybrid.FollowUp(follow_up.previous_question, pages, follow_up.uncited_questions) if pages else None
+        if follow_up:
+            follow_up = _keywords.resolve(question, follow_up)
+        hits = hybrid.search(_store, _keywords, question, max(1, top_k), follow_up)
+        return _sources(hits)
+
+
+def _sources(hits):
+    """Macht aus Treffern Quellen mit ganzen Seiten, solange der Kontext reicht.
+
+    Ein Abschnitt allein kann mitten in einer Tabelle enden. Passt die ganze Seite nicht
+    mehr, bleibt der vollständige Abschnitt. Gekürzt wird nur die Vorschau in der Oberfläche.
+    """
+    wanted = {(doc.metadata["docId"], doc.metadata["page"]) for doc, _ in hits}
+    pages = {(item["id"], page["number"]): _page_text(page)
+             for item in _catalog["documents"] for page in item["pageText"]
+             if (item["id"], page["number"]) in wanted}
+    sources: list[dict] = []
+    whole_pages = set()
+    remaining = CONTEXT_CHARS
+    for document, score in hits:
+        meta = document.metadata
+        key = (meta.get("docId"), int(meta.get("page") or 1))
+        if key in whole_pages:
+            continue
+        passage = document.page_content
+        text = pages.get(key) or passage
+        # Bereits übernommene Abschnitte derselben Seite gehen in der ganzen Seite auf.
+        partial = [source for source in sources if (source["docId"], source["page"]) == key]
+        if not partial and len(text) <= remaining:
+            whole_pages.add(key)
+        elif len(passage) <= remaining:
+            text = passage
+        else:
+            continue
+        remaining -= len(text)
+        sources.append({
+            "marker": len(sources) + 1,
+            "docId": key[0],
+            "page": key[1],
+            "locator": f"S. {key[1]}",
+            "snippet": _shorten(passage),
+            "score": score,
+            "name": meta.get("name") or "",
+            "text": text,
+        })
+    return sources
+
+
+def public_sources(sources: list[dict]):
+    """Quellen für die Oberfläche, ohne den internen Modellkontext."""
+    return [{key: value for key, value in source.items() if key not in ("text", "name")} for source in sources]
+
+
+def cited_sources(candidates: list[dict], answer: str) -> list[dict]:
+    """Nur gültige Verweise aus dieser Antwort, ohne die Nummern im Text zu verändern."""
+    markers = {
+        number.strip()
+        for group in CITATION.findall(answer)
+        for number in group.split(",")
+    }
+    return [source for source in candidates if str(source["marker"]) in markers]
+
+
+def format_context(sources: list[dict]):
+    return "\n\n".join(
+        f"[{source['marker']}] Datei: {source['name']}, Seite {source['page']}\n{source['text']}" for source in sources
+    )
+
+
+def _page_text(page: dict) -> str:
+    return "\n\n".join(page["paragraphs"]).strip()
+
+
+def _shorten(text: str) -> str:
+    text = " ".join(text.split())
+    if len(text) <= SNIPPET_CHARS:
+        return text
+    return text[:SNIPPET_CHARS].rsplit(" ", 1)[0] + " …"
+
+
+def _open_store(embeddings: Embeddings):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+    return Chroma(
+        collection_name=COLLECTION,
+        embedding_function=embeddings,
+        persist_directory=str(CHROMA_DIR),
+    )
+
+
+def _clear_keywords():
+    global _keywords
+    if _keywords is not None:
+        _keywords.close()
+        _keywords = None
+
+
+def _reset_store():
+    global _store
+    _clear_keywords()
+    client = getattr(_store, "_client", None) if _store is not None else None
+    _store = None
+    if client is not None:
+        try:
+            client.delete_collection(COLLECTION)
+        except Exception:
+            pass
+        try:
+            client.close()
+        except Exception:
+            pass
+    try:
+        from chromadb.api.client import SharedSystemClient
+
+        SharedSystemClient.clear_system_cache()
+    except Exception:
+        pass
+    if CHROMA_DIR.exists():
+        shutil.rmtree(CHROMA_DIR)
+    CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _read_catalog():
+    if not CATALOG_PATH.exists():
+        return {"folders": [], "documents": [], "chunks": 0, "embeddingModel": None, "chunkSize": 800}
+    try:
+        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"folders": [], "documents": [], "chunks": 0, "embeddingModel": None, "chunkSize": 800}
+    data.setdefault("folders", [])
+    data.setdefault("documents", [])
+    data.setdefault("chunks", 0)
+    return data
+
+
+def _write_catalog(catalog: dict):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    CATALOG_PATH.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _public_document(item: dict, include_pages: bool):
+    payload = {
+        "id": item["id"],
+        "name": item["name"],
+        "kind": item["kind"],
+        "folder": item["folder"],
+        "modified": item["modified"],
+        "sizeKb": item["sizeKb"],
+        "pageCount": item.get("pageCount"),
+        "chunks": item.get("chunks", 0),
+        "status": item["status"],
+        "tags": item.get("tags") or [],
+        "excerpt": item.get("excerpt") or "",
+        "pageText": item.get("pageText") or [] if include_pages else [],
+        "fileUrl": f"/api/documents/{item['id']}/file",
+    }
+    return payload
+
+
+def _resolve_folder(folder: str) -> Path:
+    raw = folder.strip()
+    if not raw:
+        raise IndexProblem("Es wurde kein Ordner angegeben.")
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = (Path.home() / path).resolve()
+    else:
+        path = path.resolve()
+    if not path.is_dir():
+        raise IndexProblem(f"Ordner nicht gefunden: {folder}")
+    return path
+
+
+def _display_path(path: Path) -> str:
+    home = Path.home()
+    try:
+        relative = path.resolve().relative_to(home)
+    except ValueError:
+        return str(path)
+    return "~" if str(relative) == "." else f"~/{relative.as_posix()}"
+
+
+def _iter_files(root: Path):
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [name for name in dirs if name not in SKIP_DIRS and not name.startswith(".")]
+        for name in files:
+            if name.startswith("."):
+                continue
+            path = Path(current) / name
+            if path.suffix.lower() in KIND_BY_SUFFIX:
+                yield path
+
+
+def _read_document(path: Path, root: Path, shown_root: str, known: dict | None = None) -> dict:
+    relative_parent = path.parent.relative_to(root).as_posix()
+    folder = shown_root if relative_parent == "." else f"{shown_root}/{relative_parent}"
+    stat = path.stat()
+    record = {
+        "id": "doc-" + hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:12],
+        "name": path.name,
+        "kind": KIND_BY_SUFFIX[path.suffix.lower()],
+        "folder": folder,
+        "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+        "sizeKb": max(1, round(stat.st_size / 1024)),
+        "pageCount": 0,
+        "chunks": 0,
+        "status": "indexed",
+        "tags": [],
+        "excerpt": "",
+        "pageText": [],
+        "path": str(path),
+        "version": [READER_VERSION, stat.st_mtime_ns, stat.st_size],
+    }
+    if stat.st_size > MAX_FILE_BYTES:
+        record["status"] = "excluded"
+        record["excerpt"] = "Die Datei ist zu groß für den Index."
+        return record
+    try:
+        # Unveränderte Dateien nicht erneut lesen, Texterkennung kostet etwa eine Sekunde je Seite.
+        reusable = known and known["status"] == "indexed" and known.get("version") == record["version"]
+        pages = known["pageText"] if reusable else _extract_pages(path)
+    except Exception:
+        record["status"] = "failed"
+        record["excerpt"] = "Die Datei konnte nicht gelesen werden."
+        return record
+    record["pageText"] = pages
+    record["pageCount"] = len(pages)
+    text = " ".join(_page_text(page) for page in pages)
+    record["excerpt"] = _shorten(text)
+    if not text.strip():
+        record["status"] = "failed"
+        record["excerpt"] = "Aus dieser Datei ließ sich kein Text gewinnen."
+    return record
+
+
+def _extract_pages(path: Path):
+    if path.suffix.lower() == ".pdf":
+        return pdf_text.read_pages(path) or [{"number": 1, "paragraphs": []}]
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return [{"number": 1, "paragraphs": _paragraphs(text)}]
+
+
+def _paragraphs(text: str):
+    """Trennt an Leerzeilen. Zeilen bleiben erhalten, sonst verlieren CSV-Dateien ihre Datensätze."""
+    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [part.strip() for part in cleaned.split("\n\n") if part.strip()]
+
+
+_catalog = _read_catalog()

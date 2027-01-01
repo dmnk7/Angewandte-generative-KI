@@ -32,8 +32,8 @@ export function AppHeader({
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-[14px] font-semibold text-ink">Lokalassistent</h1>
-          <p className="truncate text-[11.5px] text-ink-faint" title={demo ? indexTitle : undefined}>
-            {demo ? `Demo · ${indexFolder} · ${documentCount} Dokumente, ${chunkCount} Abschnitte` : 'Live · Ollama'}
+          <p className="truncate text-[11.5px] text-ink-faint" title={indexTitle}>
+            {demo ? 'Demo' : 'Live'} · {indexFolder} · {documentCount} Dokumente, {chunkCount} Abschnitte
           </p>
         </div>
       </div>
@@ -42,17 +42,15 @@ export function AppHeader({
         <Button size="sm" variant="ghost" onClick={onNewConversation} icon={<Plus size={14} />}>
           <span className="hidden sm:inline">Neue Unterhaltung</span>
         </Button>
-        {demo && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onToggleStructure}
-            aria-label="Ordnerstruktur"
-            aria-pressed={structureOpen}
-            icon={<Folder size={14} />}
-            className={structureOpen ? 'bg-accent-soft text-accent' : undefined}
-          />
-        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onToggleStructure}
+          aria-label="Ordnerstruktur"
+          aria-pressed={structureOpen}
+          icon={<Folder size={14} />}
+          className={structureOpen ? 'bg-accent-soft text-accent' : undefined}
+        />
         <Button
           size="sm"
           variant="ghost"

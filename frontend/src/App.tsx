@@ -10,7 +10,7 @@ import { StructureView } from './components/StructureView'
 import { ToastProvider, useToast } from './components/ui/ToastProvider'
 import { applySuggestion, dismissSuggestion, indexDocument, reindexAll, requestSortSuggestions } from './api/mock'
 import { askAssistant } from './api/assistant'
-import { listModels } from './api/backend'
+import { getIndexStatus, indexFolders, listDocuments, listModels } from './api/backend'
 import type { ModelOption } from './components/Composer'
 import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
@@ -18,12 +18,31 @@ import { pickDirectory } from './lib/pickDirectory'
 import { createId, sleep } from './lib/utils'
 import type { AssistantSettings, ChatMessage, DocumentItem, SortSuggestion, SourceRef, ViewerTarget } from './types'
 
+function readStoredFolders(): { indexFolder: string; extraIndexFolders: string[] } {
+  try {
+    const raw = localStorage.getItem('assistant.indexFolders')
+    if (!raw) {
+      return { indexFolder: 'Ordner wählen', extraIndexFolders: [] }
+    }
+    const parsed = JSON.parse(raw) as { indexFolder?: string; extraIndexFolders?: string[] }
+    return {
+      indexFolder: parsed.indexFolder || 'Ordner wählen',
+      extraIndexFolders: parsed.extraIndexFolders ?? [],
+    }
+  } catch {
+    return { indexFolder: 'Ordner wählen', extraIndexFolders: [] }
+  }
+}
+
+function storeFolders(indexFolder: string, extraIndexFolders: string[]) {
+  localStorage.setItem('assistant.indexFolders', JSON.stringify({ indexFolder, extraIndexFolders }))
+}
+
 const DEFAULT_SETTINGS: AssistantSettings = {
   demo: true,
   model: MODEL_OPTIONS[0].id,
   indexFolder: '~/Dokumente',
   extraIndexFolders: [],
-  topK: 5,
   chunkSize: 800,
   temperature: 0.2,
   localOnly: true,
@@ -66,10 +85,13 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     ...DEFAULT_SETTINGS,
     demo,
     model: demo ? DEFAULT_SETTINGS.model : '',
+    indexFolder: demo ? DEFAULT_SETTINGS.indexFolder : readStoredFolders().indexFolder,
+    extraIndexFolders: demo ? [] : readStoredFolders().extraIndexFolders,
   })
   const [models, setModels] = useState<ModelOption[]>(demo ? MODEL_OPTIONS : [])
   const [modelStatus, setModelStatus] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [isIndexing, setIsIndexing] = useState(false)
   const pending = useRef<AbortController | null>(null)
 
   useEffect(() => () => pending.current?.abort(), [])
@@ -97,6 +119,33 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     return () => controller.abort()
   }, [demo, settings.localOnly, refresh])
 
+  useEffect(() => {
+    if (demo) return
+    const controller = new AbortController()
+    Promise.all([getIndexStatus(controller.signal), listDocuments(controller.signal)])
+      .then(([status, items]) => {
+        if (controller.signal.aborted) return
+        setDocuments(items)
+        if (status.folders.length > 0) {
+          setSettings((current) => ({
+            ...current,
+            indexFolder: status.folders[0],
+            extraIndexFolders: status.folders.slice(1),
+          }))
+          storeFolders(status.folders[0], status.folders.slice(1))
+        }
+        if (status.ready) {
+          setModelStatus((current) => current || `${status.documents} Dokumente indexiert`)
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setModelStatus(error instanceof TypeError ? 'FastAPI nicht erreichbar.' : error.message)
+        }
+      })
+    return () => controller.abort()
+  }, [demo, refresh])
+
   const [isAsking, setIsAsking] = useState(false)
   const [isSorting, setIsSorting] = useState(false)
   const [activeTab, setActiveTab] = useState<PanelTab>('files')
@@ -110,7 +159,15 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   const chunkCount = useMemo(() => documents.reduce((total, document) => total + document.chunks, 0), [documents])
 
   async function handleAsk(question: string) {
-    if (isAsking || !models.length) {
+    if (isAsking || isIndexing || !models.length) {
+      return
+    }
+    if (!demo && documents.every((document) => document.status !== 'indexed')) {
+      pushToast({
+        title: 'Kein Ordner indexiert',
+        description: 'Wähle zuerst einen Ordner, damit die Dokumente durchsucht werden können.',
+        tone: 'warn',
+      })
       return
     }
 
@@ -318,6 +375,9 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     flushSync(() => {
       setSettings((current) => ({ ...current, indexFolder, extraIndexFolders }))
     })
+    if (!demo) {
+      storeFolders(indexFolder, extraIndexFolders)
+    }
   }
 
   function applyIndexFolder(folder: string) {
@@ -330,30 +390,67 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     })
   }
 
-  async function handleReindex(folder?: string) {
-    if (!demo) {
-      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
-      return
+  async function runLiveIndex(folders: string[], chunkSize: number, localOnly: boolean) {
+    setIsIndexing(true)
+    setModelStatus('Dokumente werden gelesen und vektorisiert …')
+    try {
+      const result = await indexFolders(folders, chunkSize, localOnly)
+      const items = await listDocuments(new AbortController().signal)
+      setDocuments(items)
+      setSettings((current) => ({
+        ...current,
+        indexFolder: result.folders[0] ?? current.indexFolder,
+        extraIndexFolders: result.folders.slice(1),
+      }))
+      storeFolders(result.folders[0] ?? folders[0], result.folders.slice(1))
+      setModelStatus(`${result.documents} Dokumente indexiert`)
+      setMessages((current) => [
+        ...current,
+        createSystemMessage(
+          `Index neu aufgebaut: ${result.documents} Dokumente, ${result.chunks} Abschnitte`,
+        ),
+      ])
+      pushToast({
+        title: 'Index neu aufgebaut',
+        description: `${result.documents} Dokumente, ${result.chunks} Abschnitte.`,
+        tone: 'success',
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Indexierung fehlgeschlagen.'
+      setModelStatus(message)
+      pushToast({ title: 'Indexierung fehlgeschlagen', description: message, tone: 'warn' })
+    } finally {
+      setIsIndexing(false)
     }
+  }
+
+  async function handleReindex(folder?: string) {
     const selected = folder ?? (await pickDirectory())
     if (!selected) {
       return
     }
 
     applyIndexFolder(selected)
+    const extraIndexFolders = (settings.extraIndexFolders ?? []).filter((entry) => entry !== selected)
+    storeFolders(selected, extraIndexFolders)
 
-    const result = await reindexAll()
-    setMessages((current) => [
-      ...current,
-      createSystemMessage(
-        `Index neu aufgebaut für ${selected}: ${result.documents} Dokumente, ${result.chunks} Abschnitte`,
-      ),
-    ])
-    pushToast({
-      title: 'Index neu aufgebaut',
-      description: `${selected} · ${result.documents} Dokumente, ${result.chunks} Abschnitte.`,
-      tone: 'success',
-    })
+    if (demo) {
+      const result = await reindexAll()
+      setMessages((current) => [
+        ...current,
+        createSystemMessage(
+          `Index neu aufgebaut für ${selected}: ${result.documents} Dokumente, ${result.chunks} Abschnitte`,
+        ),
+      ])
+      pushToast({
+        title: 'Index neu aufgebaut',
+        description: `${selected} · ${result.documents} Dokumente, ${result.chunks} Abschnitte.`,
+        tone: 'success',
+      })
+      return
+    }
+
+    await runLiveIndex([selected, ...extraIndexFolders], settings.chunkSize, settings.localOnly)
   }
 
   function handleNewConversation() {
@@ -389,7 +486,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
 
     function move(moveEvent: PointerEvent) {
       const next = startWidth - (moveEvent.clientX - startX)
-      setPanelWidth(Math.min(620, Math.max(320, next)))
+      setPanelWidth(Math.min(Math.max(620, window.innerWidth * 0.55), Math.max(320, next)))
     }
 
     function stop() {
@@ -438,7 +535,9 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           <div className="flex min-w-0 flex-1 flex-col">
             {!demo && (
               <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-xs text-ink-muted">
-                <span role="status">{modelStatus || 'Ollama · Chat ohne Dokumentzugriff'}</span>
+                <span role="status">
+                  {isIndexing ? 'Dokumente werden gelesen und vektorisiert …' : modelStatus || 'Ollama · RAG bereit'}
+                </span>
                 <button className="text-accent" onClick={() => setRefresh(refresh + 1)}>
                   Modelle aktualisieren
                 </button>
@@ -448,7 +547,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
               demo={demo}
               messages={messages}
               documents={documents}
-              isAsking={isAsking}
+              isAsking={isAsking || isIndexing}
               indexFolder={indexLabel}
               indexTitle={indexTitle}
               model={models.length ? settings.model : ''}
@@ -464,39 +563,36 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
             />
           </div>
 
-          {demo && (
-            <>
-              <div
-                onPointerDown={handleResizeStart}
-                role="separator"
-                aria-orientation="vertical"
-                className="hidden w-1 shrink-0 cursor-col-resize transition-colors hover:bg-accent/40 md:block"
-              />
+          <div
+            onPointerDown={handleResizeStart}
+            role="separator"
+            aria-orientation="vertical"
+            className="hidden w-1 shrink-0 cursor-col-resize transition-colors hover:bg-accent/40 md:block"
+          />
 
-              <div className="hidden shrink-0 md:block" style={{ width: panelWidth }}>
-                <DocumentsPanel
-                  documents={documents}
-                  suggestions={suggestions}
-                  activeTab={activeTab}
-                  viewer={viewerTarget}
-                  busySuggestionId={busySuggestionId}
-                  isSorting={isSorting}
-                  onTabChange={setActiveTab}
-                  onOpenDocument={(target) => {
-                    setActiveTab('files')
-                    setViewerTarget(target)
-                    setActiveSourceMarker(target.marker ?? null)
-                  }}
-                  onCloseDocument={() => setViewerTarget(null)}
-                  onApplySuggestion={handleApplySuggestion}
-                  onDismissSuggestion={handleDismissSuggestion}
-                  onApplyAll={handleApplyAll}
-                  onUpload={handleUpload}
-                  onToast={(title, description) => pushToast({ title, description })}
-                />
-              </div>
-            </>
-          )}
+          <div className="hidden shrink-0 md:block" style={{ width: panelWidth }}>
+            <DocumentsPanel
+              documents={documents}
+              suggestions={suggestions}
+              activeTab={activeTab}
+              viewer={viewerTarget}
+              busySuggestionId={busySuggestionId}
+              isSorting={isSorting}
+              allowUpload={demo}
+              onTabChange={setActiveTab}
+              onOpenDocument={(target) => {
+                setActiveTab('files')
+                setViewerTarget(target)
+                setActiveSourceMarker(target.marker ?? null)
+              }}
+              onCloseDocument={() => setViewerTarget(null)}
+              onApplySuggestion={handleApplySuggestion}
+              onDismissSuggestion={handleDismissSuggestion}
+              onApplyAll={handleApplyAll}
+              onUpload={handleUpload}
+              onToast={(title, description) => pushToast({ title, description })}
+            />
+          </div>
         </div>
       )}
 
@@ -514,7 +610,17 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           flushSync(() => setSettings(next))
           setSettingsOpen(false)
           pushToast({ title: 'Einstellungen gespeichert', tone: 'success' })
-          if (demo) void handleReindex(next.indexFolder)
+          if (demo) {
+            void handleReindex(next.indexFolder)
+            return
+          }
+          storeFolders(next.indexFolder, next.extraIndexFolders ?? [])
+          const folders = [next.indexFolder, ...(next.extraIndexFolders ?? [])].filter(
+            (folder) => folder && folder !== 'Ordner wählen',
+          )
+          if (folders.length > 0) {
+            void runLiveIndex(folders, next.chunkSize, next.localOnly)
+          }
         }}
       />
     </div>

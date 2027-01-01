@@ -12,7 +12,10 @@ interface RichTextProps {
 const CITATION_PATTERN = /(\[\d+\]|\*\*[^*]+\*\*)/g
 
 export function RichText({ text, sources, activeMarker, onSelectSource }: RichTextProps) {
-  const blocks = toBlocks(text)
+  // Auch bei Sammelzitaten wie [1, 3] soll jede Quelle einzeln anklickbar sein.
+  const blocks = toBlocks(sources.length
+    ? text.replace(/\[\d+(?:\s*,\s*\d+)+\]/g, (group) => group.replace(/\s*,\s*/g, ']['))
+    : text)
 
   return (
     <div className="space-y-2.5 text-[13.5px] leading-relaxed text-ink/90">
@@ -75,7 +78,7 @@ function renderInline(
     const citation = /^\[(\d+)\]$/.exec(part)
     if (citation) {
       const marker = Number(citation[1])
-      const source = sources.find((entry) => entry.marker === marker)
+      const source = sources.find((entry) => String(entry.marker) === citation[1])
       if (!source) {
         return <span key={index}>{part}</span>
       }
@@ -101,7 +104,7 @@ function renderInline(
     if (bold) {
       return (
         <strong key={index} className="font-semibold text-ink">
-          {bold[1]}
+          {renderInline(bold[1], sources, activeMarker, onSelectSource)}
         </strong>
       )
     }

@@ -1,0 +1,174 @@
+"""Lokale Volltextsuche über dieselben Abschnitts-IDs wie die Vektorsuche."""
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+
+
+_STOP_WORDS = frozenset("""
+    aber als am an auf aus bei bis das dem den der des die ein eine einem einer einen eines es
+    für hat haben ich im in ist kann laut mir mit nach oder sind und viel viele vom von vor war was
+    welche welchem welchen welcher welches wer wie wo wurde wurden zu zum zur
+""".split())
+_TERM = re.compile(r"[^\W_]+(?:[-./][^\W_]+|,\d+)*")
+_DIGITS = re.compile(r"\d")
+_LEXICAL_WEIGHT = 0.55
+_FOLLOW_UP = re.compile(
+    r"^(?:und|auch|außerdem|ausserdem|dann|wieviel|wann|warum|weshalb|wie (?:viel|hoch|lange|teuer)"
+    r"|was (?:kostet|kosten|kostete|kosteten))\b"
+    r"|\b(?:davon|dafür|damit|dazu|darin|darauf|darüber|dort|hierzu|diese[rsnm]?|deren|dessen|"
+    r"er|ihn|ihm|sie|ihnen|das alles|insgesamt|zusammen|(?:hat|war|kostet|steht|ist) (?:das|es))\b"
+    r"|\bdas\s*[?.!]*$"
+    r"|\b(?:der|die|den|dem|des|das) (?:rechnung|vertrag|dokument|bescheid|artikel|preis|"
+    r"rechnungsnummer|rechnungsbetrag|gesamtbetrag|lieferdatum|zahlungsziel)\b",
+    re.I,
+)
+_NEW_TOPIC = re.compile(
+    r"\b(?:anderes thema|neues thema|themenwechsel|andere frage|stattdessen|im vergleich|"
+    r"(?:andere|weitere|alle)[nrsm]? (?:datei|rechnung|dokument|vertrag|verträge|bescheid)\w*)\b", re.I,
+)
+_REFERENCE_WORDS = frozenset("""
+    alles auch dann dazu dafür davon das dort insgesamt zusammen gekostet kostet kosten
+    bezahlt zahlen betrag rechnungsbetrag gesamtbetrag preis summe hoch teuer wann nochmal
+    diese dieser dieses diesen diesem darin dessen deren rechnung dokument datei
+""".split())
+
+
+@dataclass(frozen=True)
+class FollowUp:
+    previous_question: str
+    pages: tuple[tuple[str, int], ...]
+    uncited_questions: tuple[str, ...] = ()
+
+
+def is_follow_up(question: str) -> bool:
+    text = question.strip()
+    if not text or _NEW_TOPIC.search(text):
+        return False
+    return bool(_FOLLOW_UP.search(text) or re.fullmatch(
+        r"(?:preis|kosten|gesamtbetrag|summe|rechnungsbetrag|datum|lieferdatum|zahlungsziel|skonto)\s*[?.!]*",
+        text, re.I,
+    ))
+
+
+def _normalize(text: str) -> str:
+    # 12.083,20 und 12083,20 sollen denselben Betrag finden.
+    return re.sub(r"(?<=\d)\.(?=\d{3}(?:\D|$))", "", text.casefold())
+
+
+def _terms(text: str) -> list[str]:
+    return list(dict.fromkeys(t for t in _TERM.findall(_normalize(text)) if t not in _STOP_WORDS))[:64]
+
+
+def _identifier(term: str) -> bool:
+    return bool(_DIGITS.search(term) and (not term.isdecimal() or len(term) >= 5))
+
+
+class KeywordIndex:
+    """Einmal je Chroma-Index aufgebaut, unter dem RAG-Lock auch threadübergreifend nutzbar."""
+
+    def __init__(self, store: Chroma):
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.execute("CREATE VIRTUAL TABLE chunks USING fts5(chunk_id UNINDEXED, doc_id UNINDEXED, body)")
+        self.names: dict[str, set[str]] = {}
+        offset = 0
+        with self.db:
+            while True:
+                batch = store.get(include=["documents", "metadatas"], limit=1000, offset=offset)
+                if not batch["ids"]:
+                    break
+                rows = []
+                for key, meta, text in zip(batch["ids"], batch["metadatas"], batch["documents"], strict=True):
+                    doc_id = meta["docId"]
+                    if doc_id not in self.names:
+                        self.names[doc_id] = set(_terms(meta["name"].replace(".", " ").replace("-", " ")))
+                    rows.append((key, doc_id, _normalize(text)))
+                self.db.executemany("INSERT INTO chunks VALUES (?, ?, ?)", rows)
+                offset += len(batch["ids"])
+                if len(batch["ids"]) < 1000:
+                    break
+
+    def close(self):
+        self.db.close()
+
+    def resolve(self, question: str, history: FollowUp) -> FollowUp | None:
+        # Auch eine Antwort ohne Quellenmarker kann bereits zu einem neuen Thema gehören.
+        context = FollowUp(history.previous_question, history.pages)
+        for intermediate in history.uncited_questions:
+            if self._changes_topic(intermediate, context):
+                context = FollowUp(intermediate, ())
+            else:
+                context = FollowUp(f"{context.previous_question}\n{intermediate}", context.pages)
+        return None if self._changes_topic(question, context) else context
+
+    def _changes_topic(self, question: str, previous: FollowUp) -> bool:
+        """Neue Namen, Kennungen oder Dokumenttitel haben Vorrang vor einem einleitenden „und“."""
+        prior = {doc_id for doc_id, _ in previous.pages}
+        new = set(_terms(question)) - set(_terms(previous.previous_question)) - _REFERENCE_WORDS
+        if not new:
+            return False
+        by_name = {key for key, terms in self.names.items() if new.intersection(terms)}
+        if by_name and not prior.intersection(by_name):
+            return True
+        for term in new:
+            if prior and self._rank([term], 1, prior):
+                continue
+            if _identifier(term) or self._rank([term], 1):
+                return True
+        return False
+
+    def search(self, question: str, limit: int, scope: set[str] | None = None) -> dict[str, float]:
+        # FTS5 zerlegt Bindestriche. Als Phrase bleibt MM-2017-001 eine zusammenhängende Suche.
+        terms = _terms(question)
+        if not terms:
+            return {}
+        # Bei Kennungen und Beträgen darf ein häufiges Begleitwort wie „Euro“ nicht gewinnen.
+        # Ohne exakten Treffer bleiben die anderen Suchbegriffe und die Vektorsuche verfügbar.
+        identifiers = [t for t in terms if _identifier(t)]
+        if identifiers and identifiers != terms:
+            matches = self._rank(identifiers, limit, scope)
+            if matches:
+                return matches
+        return self._rank(terms, limit, scope)
+
+    def _rank(self, terms: list[str], limit: int, scope: set[str] | None = None) -> dict[str, float]:
+        query = " OR ".join(f'"{term}"' for term in terms)
+        ids = tuple(scope or ())
+        restriction = f" AND doc_id IN ({','.join('?' for _ in ids)})" if ids else ""
+        rows = self.db.execute(
+            f"SELECT chunk_id, -rank FROM chunks WHERE chunks MATCH ?{restriction} ORDER BY rank LIMIT ?",
+            (query, *ids, limit),
+        ).fetchall()
+        # FTS5 liefert negative BM25-Werte. Für die Fusion zählt die Stärke relativ zum besten Treffer.
+        return {key: score / rows[0][1] for key, score in rows}
+
+
+def search(store: Chroma, keywords: KeywordIndex, question: str, top_k: int,
+           follow_up: FollowUp | None = None) -> list[tuple[Document, float]]:
+    """Beide Suchwege auf denselben Dokumenten ausführen, erst nach der Fusion auf Top-K kürzen."""
+    limit = top_k * 4
+    scope = {key for key, _ in follow_up.pages} if follow_up else set()
+    query = f"{follow_up.previous_question}\n{question}" if follow_up else question
+    where = {"docId": {"$in": sorted(scope)}} if scope else None
+    vectors = store.similarity_search_with_score(query, k=limit, filter=where)
+    # Innerhalb einer bekannten Datei nach dem neuen Detail suchen, auch auf anderen Seiten.
+    lexical = keywords.search(question if scope else query, limit, scope)
+    documents = {doc.id: doc for doc, _ in vectors}
+    semantic = {doc.id: 1 / (1 + max(0.0, distance)) for doc, distance in vectors}
+
+    # Ein seltener exakter Treffer kann auch außerhalb der Vektortreffer liegen.
+    scores = semantic
+    if lexical:
+        scores = {
+            key: (1 - _LEXICAL_WEIGHT) * semantic.get(key, 0.0) + _LEXICAL_WEIGHT * lexical.get(key, 0.0)
+            for key in semantic.keys() | lexical.keys()
+        }
+    best = sorted(scores, key=lambda key: (-scores[key], key))[:top_k]
+    missing = [key for key in best if key not in documents]
+    if missing:
+        documents.update((doc.id, doc) for doc in store.get_by_ids(missing))
+    return [(documents[key], round(scores[key], 4)) for key in best if key in documents]

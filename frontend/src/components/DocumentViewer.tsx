@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Ban, ChevronLeft, ChevronRight, FolderInput, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { DocumentItem, DocumentPage, ViewerTarget } from '../types'
 import { cn, formatDate, formatSize } from '../lib/utils'
 import { kindLabel } from './DocumentIcon'
 import { Badge } from './ui/Badge'
+
+// pdf.js ist groß und wird erst mit dem ersten PDF geladen.
+const PdfPage = lazy(() => import('./PdfPage').then((module) => ({ default: module.PdfPage })))
 
 interface DocumentViewerProps {
   document: DocumentItem
@@ -12,7 +15,7 @@ interface DocumentViewerProps {
   onToast: (title: string, description?: string) => void
 }
 
-const ZOOM_STEPS = [0.9, 1, 1.15, 1.3]
+const ZOOM_STEPS = [0.8, 1, 1.25, 1.5, 2]
 
 function normalize(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim()
@@ -23,13 +26,21 @@ function findHighlight(page: DocumentPage | undefined, snippet: string | undefin
     return -1
   }
 
-  const needle = normalize(snippet).slice(0, 60)
-  const exact = page.paragraphs.findIndex((paragraph) => normalize(paragraph).includes(needle))
+  const needle = normalize(snippet)
+  const exact = page.paragraphs.findIndex((paragraph) => normalize(paragraph).includes(needle.slice(0, 60)))
   if (exact >= 0) {
     return exact
   }
 
-  const words = new Set(normalize(snippet).split(' ').filter((word) => word.length > 4))
+  const contained = page.paragraphs
+    .map((paragraph, index) => ({ index, text: normalize(paragraph) }))
+    .filter((entry) => entry.text.length >= 24 && needle.includes(entry.text))
+    .sort((a, b) => b.text.length - a.text.length)[0]
+  if (contained) {
+    return contained.index
+  }
+
+  const words = new Set(needle.split(' ').filter((word) => word.length > 4))
   let bestIndex = -1
   let bestScore = 0
 
@@ -47,7 +58,9 @@ function findHighlight(page: DocumentPage | undefined, snippet: string | undefin
 }
 
 export function DocumentViewer({ document, target, onClose, onToast }: DocumentViewerProps) {
-  const totalPages = document.pageText.length
+  const pdfUrl = document.kind === 'PDF' ? document.fileUrl : undefined
+  const [pdfPages, setPdfPages] = useState(0)
+  const totalPages = pdfUrl ? pdfPages || document.pageText.length || 1 : document.pageText.length
   const [page, setPage] = useState(target?.page ?? 1)
   const [zoomIndex, setZoomIndex] = useState(1)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -88,7 +101,8 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
           Zurück
         </button>
 
-        <div className="ml-auto flex items-center gap-0.5">
+        {/* Diese Aktionen gibt es bisher nur als Demo. Live würden sie Erfolg melden, ohne etwas zu tun. */}
+        <div className={cn('ml-auto flex items-center gap-0.5', document.fileUrl && 'hidden')}>
           <IconAction
             label="Im Ordner zeigen"
             icon={<FolderInput size={13} />}
@@ -120,8 +134,12 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
         </div>
       </div>
 
-      <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-y-auto bg-canvas p-3">
-        {totalPages === 0 ? (
+      <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-auto bg-canvas p-3">
+        {pdfUrl ? (
+          <Suspense fallback={<p className="mt-8 text-center text-[11.5px] text-ink-faint">PDF wird geladen …</p>}>
+            <PdfPage url={pdfUrl} page={page} zoom={zoom} onPageCount={setPdfPages} />
+          </Suspense>
+        ) : totalPages === 0 ? (
           <div className="mt-8 rounded-xl border border-warn/30 bg-warn/10 p-3">
             <p className="text-[11.5px] leading-relaxed text-warn">
               Für diese Datei liegt kein extrahierter Text vor. Sie ist vom Index ausgeschlossen und erscheint in
@@ -143,7 +161,7 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
               </h3>
             ) : null}
 
-            <div className="space-y-3 font-serif leading-[1.75] text-neutral-800">
+            <div className="space-y-3 whitespace-pre-wrap font-serif leading-[1.75] text-neutral-800">
               {currentPage?.paragraphs.map((paragraph, index) =>
                 index === highlightIndex ? (
                   <p key={index}>

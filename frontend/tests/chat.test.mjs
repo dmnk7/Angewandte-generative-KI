@@ -25,6 +25,19 @@ test('only completed turns and current question go to Ollama', () => {
   )
 })
 
+test('passes only the cited document and page to resolve follow-ups', () => {
+  const history = [
+    { role: 'user', content: 'Was wurde gekauft?', status: 'done', sources: [] },
+    { role: 'assistant', content: 'Rasenmäher [2]', status: 'done',
+      sources: [{ docId: 'rechnung', page: 3, marker: 2, snippet: 'Auszug', score: 0.8 }] },
+  ]
+  assert.deepEqual(conversation(history, 'Wie teuer war das?'), [
+    { role: 'user', content: 'Was wurde gekauft?' },
+    { role: 'assistant', content: 'Rasenmäher [2]', sources: [{ docId: 'rechnung', page: 3 }] },
+    { role: 'user', content: 'Wie teuer war das?' },
+  ])
+})
+
 test('receives partial Unicode answers before completion, even across byte boundaries', async () => {
   const updates = []
   const stream = new TransformStream()

@@ -21,6 +21,8 @@ export interface DocumentItem {
   tags: string[]
   excerpt: string
   pageText: DocumentPage[]
+  /** Adresse der Originaldatei, nur im Live-Modus. */
+  fileUrl?: string
 }
 
 export interface SourceRef {
@@ -65,7 +67,6 @@ export interface AssistantSettings {
   model: string
   indexFolder: string
   extraIndexFolders: string[]
-  topK: number
   chunkSize: number
   temperature: number
   localOnly: boolean

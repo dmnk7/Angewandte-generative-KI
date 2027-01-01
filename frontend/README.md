@@ -56,7 +56,7 @@ in `:root` zu tauschen sind.
 
 Die Moduswahl in `src/api/assistant.ts` verbindet die Oberfläche mit `mock.ts` oder `backend.ts`.
 Beide liefern während der Generierung den bisherigen Antworttext und zum Abschluss ein `AskResult`.
-Die Dokumentfunktionen in `mock.ts` bleiben der Demo vorbehalten.
+Im Live-Modus kommen Dateiliste, Indexierung und Quellen aus FastAPI. Sortierung und Datei-Upload bleiben der Demo vorbehalten.
 
 Wichtig für die Quellenanzeige: Jede Quelle braucht `docId`, `page` und
 `snippet`. Der Viewer sucht den Absatz, der den Snippet-Anfang enthält, und

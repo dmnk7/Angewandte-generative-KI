@@ -68,11 +68,7 @@ export function ChatPanel({
       <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-5 py-4">
           {messages.length === 0 ? (
-            demo ? (
-              <EmptyChat onAsk={onAsk} onCommand={onCommand} />
-            ) : (
-              <p className="pt-14 text-center text-sm text-ink-muted">Stelle eine Frage an das gewählte Modell.</p>
-            )
+            <EmptyChat demo={demo} onAsk={onAsk} onCommand={onCommand} onPickIndexFolder={onPickIndexFolder} />
           ) : (
             messages.map((message) => (
               <MessageItem
@@ -109,7 +105,17 @@ export function ChatPanel({
   )
 }
 
-function EmptyChat({ onAsk, onCommand }: { onAsk: (question: string) => void; onCommand: (id: CommandId) => void }) {
+function EmptyChat({
+  demo,
+  onAsk,
+  onCommand,
+  onPickIndexFolder,
+}: {
+  demo: boolean
+  onAsk: (question: string) => void
+  onCommand: (id: CommandId) => void
+  onPickIndexFolder: () => void
+}) {
   return (
     <div className="flex flex-col items-center pt-14 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/30 bg-accent-soft text-accent">
@@ -119,36 +125,50 @@ function EmptyChat({ onAsk, onCommand }: { onAsk: (question: string) => void; on
       <h2 className="mt-4 text-[19px] font-semibold tracking-tight text-ink">Frag deine eigenen Dateien</h2>
       <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-ink-muted">
         Der Assistent durchsucht deine lokalen Dokumente und antwortet mit Quellenangabe. Tippe{' '}
-        <code className="rounded bg-raised px-1 font-mono text-[12px]">/</code> für Befehle wie das Sortieren.
+        <code className="rounded bg-raised px-1 font-mono text-[12px]">/</code> für Befehle
+        {demo ? ' wie das Sortieren' : ''}.
       </p>
 
-      <div className="mt-6 grid w-full max-w-xl gap-1.5">
-        {SAMPLE_QUESTIONS.map((question) => (
-          <button
-            key={question}
-            type="button"
-            onClick={() => onAsk(question)}
-            className="group flex items-center gap-2.5 rounded-xl border border-line bg-surface/70 px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-raised"
-          >
-            <FolderSearch size={14} className="shrink-0 text-ink-faint group-hover:text-accent" />
-            <span className="flex-1 text-[12.5px] text-ink-muted group-hover:text-ink">{question}</span>
-            <ArrowRight
-              size={13}
-              className="shrink-0 text-ink-faint opacity-0 transition-opacity group-hover:opacity-100"
-            />
-          </button>
-        ))}
-      </div>
+      {demo ? (
+        <div className="mt-6 grid w-full max-w-xl gap-1.5">
+          {SAMPLE_QUESTIONS.map((question) => (
+            <button
+              key={question}
+              type="button"
+              onClick={() => onAsk(question)}
+              className="group flex items-center gap-2.5 rounded-xl border border-line bg-surface/70 px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-raised"
+            >
+              <FolderSearch size={14} className="shrink-0 text-ink-faint group-hover:text-accent" />
+              <span className="flex-1 text-[12.5px] text-ink-muted group-hover:text-ink">{question}</span>
+              <ArrowRight
+                size={13}
+                className="shrink-0 text-ink-faint opacity-0 transition-opacity group-hover:opacity-100"
+              />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onPickIndexFolder}
+          className="mt-6 flex items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 py-2.5 text-[12.5px] text-ink-muted transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+        >
+          <FolderSearch size={14} className="shrink-0 text-accent" />
+          Ordner wählen und Dokumente indexieren
+        </button>
+      )}
 
-      <button
-        type="button"
-        onClick={() => onCommand('sort')}
-        className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px] text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
-      >
-        <span className="font-mono text-accent">/sortieren</span>
-        Dateien prüfen und Ablagevorschläge erzeugen
-        <ArrowRight size={12} />
-      </button>
+      {demo ? (
+        <button
+          type="button"
+          onClick={() => onCommand('sort')}
+          className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px] text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
+        >
+          <span className="font-mono text-accent">/sortieren</span>
+          Dateien prüfen und Ablagevorschläge erzeugen
+          <ArrowRight size={12} />
+        </button>
+      ) : null}
 
       <div className="mt-6 flex items-center gap-1.5 text-[11px] text-ink-faint">
         <ShieldCheck size={12} className="text-ok" />

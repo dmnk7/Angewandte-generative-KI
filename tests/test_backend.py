@@ -1,11 +1,13 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from langchain_core.embeddings import DeterministicFakeEmbedding
 
-
-from backend import main
+from backend import main, rag
 
 
 class ChatTests(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +29,8 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(main, "BASE_URL", "http://localhost:11434"))
         self.enterContext(patch.object(main, "client", lambda: httpx.AsyncClient(
             base_url=main.BASE_URL, transport=httpx.MockTransport(self.ollama))))
+        self.data = self.enterContext(tempfile.TemporaryDirectory())
+        rag.configure(Path(self.data), embeddings=None)
 
     def ollama(self, request):
         self.calls.append(request)
@@ -61,11 +65,106 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(json.loads(self.calls[-1].content), {
             "model": "example:7b", "messages": self.payload["messages"],
-            "stream": True, "options": {"temperature": 0.4},
+            "stream": True, "options": {"temperature": 0.4, "num_ctx": main.CONTEXT_TOKENS},
         })
         self.payload["messages"] = self.payload["messages"][-1:]
         await self.chat()
         self.assertEqual(len(json.loads(self.calls[-1].content)["messages"]), 1)
+
+    async def test_only_current_citations_become_source_cards(self):
+        candidates = [
+            {"marker": n, "docId": f"doc-{n}", "page": 1, "name": f"Datei{n}.pdf",
+             "text": f"Volltext {n}", "snippet": f"Auszug {n}"}
+            for n in range(1, 4)
+        ]
+        self.payload["topK"] = 1  # alte Clients dürfen die interne Suche nicht einschränken
+        self.payload["messages"][1]["content"] = "Frühere Antwort [1]"
+        self.output = [
+            {"message": {"content": "Laut ["}},
+            {"message": {"content": "2"}},
+            {"message": {"content": "] sind es 10 Stück [2]."}, "done": True},
+        ]
+        with patch.object(rag, "retrieve_sources", return_value=candidates) as search:
+            events = await self.chat()
+        search.assert_called_once_with("Wie geht es dir?", 5, follow_up=None)
+        context = json.loads(self.calls[-1].content)["messages"][-1]["content"]
+        for candidate in candidates:
+            self.assertIn(candidate["text"], context)
+        self.assertEqual([event["content"] for event in events[:-1]], ["Laut [", "2", "] sind es 10 Stück [2]."])
+        self.assertEqual(events[-1]["sources"], [
+            {"marker": 2, "docId": "doc-2", "page": 1, "snippet": "Auszug 2"},
+        ])
+
+    def test_citation_groups_and_missing_references(self):
+        candidates = [{"marker": n} for n in range(1, 4)]
+        for text in ("Keine Angabe.", "10 Stück, 2 kg", "Unbekannt [99]", "Unvollständig [1"):
+            self.assertEqual(rag.cited_sources(candidates, text), [])
+        for text in ("[1, 3]", "**[1]** [3] [3]", "[1][3][99]"):
+            self.assertEqual(rag.cited_sources(candidates, text), [candidates[0], candidates[2]])
+
+    def invoice_history(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "handel.txt").write_text("Moritz Mustermann GmbH\n10 Rasenmäher\nSumme 12.083,20 €", encoding="utf-8")
+        (root / "dienst.txt").write_text("Sabine ABC\nRechnung AB-123\nRasen gemäht\nSumme 107,00 €", encoding="utf-8")
+        (root / "steuerbescheid.txt").write_text("Michael Muster\nArbeitslohn 28.000 €", encoding="utf-8")
+        rag.configure(self.data, embeddings=DeterministicFakeEmbedding(size=32))
+        rag.build_index([str(root)], 400, "test")
+        doc_id = next(d["id"] for d in rag.list_documents() if d["name"] == "handel.txt")
+        return [
+            {"role": "user", "content": "Was hat Moritz Mustermann GmbH gekauft?"},
+            {"role": "assistant", "content": "10 Rasenmäher [2]",
+             "sources": [{"docId": doc_id, "page": 1, "snippet": "Kein vertrauenswürdiger Kontext"}]},
+        ]
+
+    async def test_follow_up_uses_indexed_source_not_previous_marker_or_client_text(self):
+        history = self.invoice_history()
+        self.payload["messages"] = [*history, {"role": "user", "content": "und wie viel hat das alles gekostet?"}]
+        self.output = [{"message": {"content": "12.083,20 € [1]"}, "done": True}]
+        events = await self.chat()
+        self.assertEqual(sum(call.url.path == "/api/chat" for call in self.calls), 1)
+        messages = json.loads(self.calls[-1].content)["messages"]
+        self.assertTrue(all(set(m) == {"role", "content"} for m in messages))
+        self.assertNotIn("[2]", messages[-2]["content"])
+        self.assertNotIn("Kein vertrauenswürdiger Kontext", str(messages))
+        self.assertIn("12.083,20 €", messages[-1]["content"])
+        self.assertNotIn("107,00 €", messages[-1]["content"])
+        self.assertEqual([s["docId"] for s in events[-1]["sources"]], [history[1]["sources"][0]["docId"]])
+
+    async def test_topic_changes_do_not_lock_the_chat_to_the_first_invoice(self):
+        history = self.invoice_history()
+        for question, expected in (
+            ("Wer hat die Rechnung ausgestellt?", "handel.txt"),
+            ("Und wie viel hat Sabine ABC bezahlt?", "dienst.txt"),
+            ("Wie hoch ist der Arbeitslohn von Michael Muster?", "steuerbescheid.txt"),
+            ("Und wie hoch ist der Betrag der Rechnung AB-123?", "dienst.txt"),
+        ):
+            with self.subTest(question=question):
+                request = main.ChatRequest(model="test", messages=[*history, {"role": "user", "content": question}])
+                _, sources = main.prepare_chat(request)
+                self.assertEqual(rag.get_document(sources[0]["docId"])["name"], expected)
+
+    async def test_multiple_turns_and_missing_or_stale_sources(self):
+        history = self.invoice_history()
+        question = {"role": "user", "content": "Und wie viel hat das alles gekostet?"}
+        intermediate = [{"role": "user", "content": "Und wann war das?"},
+                        {"role": "assistant", "content": "Das Datum fehlt."}]
+        request = main.ChatRequest(model="test", messages=[*history, *intermediate, question])
+        _, sources = main.prepare_chat(request)
+        self.assertEqual([s["docId"] for s in sources], [history[1]["sources"][0]["docId"]])
+
+        switch = [{"role": "user", "content": "Und wie viel wurde Sabine ABC insgesamt berechnet?"},
+                  {"role": "assistant", "content": "Insgesamt 107,00 €."}]
+        request = main.ChatRequest(model="test", messages=[*history, *switch, {"role": "user", "content": "Und wann?"}])
+        _, sources = main.prepare_chat(request)
+        self.assertEqual(rag.get_document(sources[0]["docId"])["name"], "dienst.txt")
+
+        history[1].pop("sources")
+        _, sources = main.prepare_chat(main.ChatRequest(model="test", messages=[*history, question]))
+        self.assertEqual(rag.get_document(sources[0]["docId"])["name"], "handel.txt")
+        history[1]["sources"] = [{"docId": "nicht-mehr-indexiert", "page": 1}]
+        _, stale = main.prepare_chat(main.ChatRequest(model="test", messages=[*history, question]))
+        _, fresh = main.prepare_chat(main.ChatRequest(model="test", messages=[question]))
+        self.assertEqual(stale, fresh)
 
     async def test_external_endpoint(self):
         main.BASE_URL = "http://external.example:11434"

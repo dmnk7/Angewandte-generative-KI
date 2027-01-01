@@ -26,6 +26,7 @@ interface DocumentsPanelProps {
   onApplyAll: () => void
   onUpload: (file: File) => void
   onToast: (title: string, description?: string) => void
+  allowUpload?: boolean
 }
 
 const ALL_FOLDERS = 'Alle'
@@ -45,6 +46,7 @@ export function DocumentsPanel({
   onApplyAll,
   onUpload,
   onToast,
+  allowUpload = true,
 }: DocumentsPanelProps) {
   const [query, setQuery] = useState('')
   const [folderFilter, setFolderFilter] = useState<string>(ALL_FOLDERS)
@@ -183,9 +185,11 @@ export function DocumentsPanel({
               )}
             </div>
 
-            <div className="shrink-0 border-t border-line p-2.5">
-              <UploadButton onUpload={onUpload} />
-            </div>
+            {allowUpload ? (
+              <div className="shrink-0 border-t border-line p-2.5">
+                <UploadButton onUpload={onUpload} />
+              </div>
+            ) : null}
           </>
         )
       ) : (

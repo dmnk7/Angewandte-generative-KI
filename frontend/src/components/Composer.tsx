@@ -49,7 +49,9 @@ export function Composer({
 
   const slashQuery = value.startsWith('/') && !value.includes(' ') && !value.includes('\n') ? value.slice(1) : null
   const matches =
-    slashQuery !== null ? filterCommands(slashQuery).filter(({ id }) => demo || id === 'new' || id === 'settings') : []
+    slashQuery !== null
+      ? filterCommands(slashQuery).filter(({ id }) => demo || id === 'new' || id === 'settings' || id === 'reindex')
+      : []
   const menuOpen = slashQuery !== null && matches.length > 0 && !menuDismissed
 
   useEffect(() => {
@@ -153,7 +155,7 @@ export function Composer({
 
         <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-0.5">
           <div className="flex items-center gap-0.5">
-            {demo && (
+            {demo ? (
               <>
                 <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />
                 <button
@@ -164,19 +166,19 @@ export function Composer({
                 >
                   <Paperclip size={14} />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={onPickIndexFolder}
-                  title={`${indexTitle}\nKlicken, um den Haupt-Index zu wechseln.`}
-                  aria-label="Indexierten Ordner wählen"
-                  className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
-                >
-                  <FolderOpen size={12} className="shrink-0 text-ink-faint" />
-                  <span className="min-w-0 truncate">{indexFolder}</span>
-                </button>
               </>
-            )}
+            ) : null}
+
+            <button
+              type="button"
+              onClick={onPickIndexFolder}
+              title={`${indexTitle}\nKlicken, um den Haupt-Index zu wechseln.`}
+              aria-label="Indexierten Ordner wählen"
+              className="flex h-7 max-w-[220px] items-center gap-1 rounded-lg border border-transparent px-1.5 text-[11.5px] text-ink-muted transition-colors hover:border-line hover:text-ink"
+            >
+              <FolderOpen size={12} className="shrink-0 text-ink-faint" />
+              <span className="min-w-0 truncate">{indexFolder}</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -212,7 +214,7 @@ export function Composer({
       <p className="mt-2 text-center text-[11px] leading-relaxed text-ink-faint">
         {demo
           ? 'Demo-Modus · Beispieldokumente und simulierte Antworten'
-          : 'Der Chatverlauf wird beim Neuladen oder Moduswechsel gelöscht.'}
+          : 'Live · Antworten aus den indexierten Ordnern. Der Verlauf wird beim Neuladen gelöscht.'}
       </p>
     </div>
   )

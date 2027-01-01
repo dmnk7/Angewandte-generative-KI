@@ -129,8 +129,7 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                 </div>
               </section>
 
-              {draft.demo && (
-                <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2">
+              <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2">
                   <label className="col-span-2 text-[11.5px] font-medium text-ink-muted">Haupt-Index</label>
                   <input
                     value={draft.indexFolder}
@@ -224,31 +223,17 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                     Weiteren Ordner
                   </button>
                 </section>
-              )}
 
               <section className="space-y-3 rounded-xl border border-line bg-canvas p-3">
-                {draft.demo && (
-                  <>
-                    <SliderRow
-                      label="Treffer im Kontext (Top-K)"
-                      value={draft.topK}
-                      min={2}
-                      max={10}
-                      step={1}
-                      display={`${draft.topK}`}
-                      onChange={(value) => setDraft({ ...draft, topK: value })}
-                    />
-                    <SliderRow
-                      label="Chunk-Größe"
-                      value={draft.chunkSize}
-                      min={200}
-                      max={1200}
-                      step={50}
-                      display={`${draft.chunkSize} Token`}
-                      onChange={(value) => setDraft({ ...draft, chunkSize: value })}
-                    />
-                  </>
-                )}
+                <SliderRow
+                  label="Chunk-Größe"
+                  value={draft.chunkSize}
+                  min={200}
+                  max={1200}
+                  step={50}
+                  display={`${draft.chunkSize} Zeichen`}
+                  onChange={(value) => setDraft({ ...draft, chunkSize: value })}
+                />
                 <SliderRow
                   label="Temperatur"
                   value={draft.temperature}
