@@ -6,6 +6,7 @@ import type { ModelOption } from './Composer'
 import { defaultLimits, fields, validLimits } from '../lib/uploadLimits'
 import { pickDirectory } from '../lib/pickDirectory'
 import { cn } from '../lib/utils'
+import { MailSettings } from './MailSettings'
 import { Button } from './ui/Button'
 
 interface SettingsDialogProps {
@@ -309,6 +310,7 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                 </details>
               )}
 
+              {!draft.demo && <MailSettings />}
               {draft.demo && (
                 <section className="rounded-xl border border-line bg-canvas p-3">
                   <div className="flex items-start gap-3">

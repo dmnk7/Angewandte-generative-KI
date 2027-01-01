@@ -96,3 +96,32 @@ test('keeps progress separate from answers and identifies exhausted generation b
   assert.equal(result.limited, true)
   await assert.rejects(readAnswer(new Response('{"type":"done","limited":true}').body, () => {}), /Tokenlimit/)
 })
+
+test('mail routes start independently with attachment storage only', async () => {
+  const { newRoute, steps } = await import('../src/api/mail.ts')
+  const first = newRoute()
+  first.workflow.tags.push('Privat')
+  first.workflow.index = true
+  const second = newRoute()
+  assert.equal(second.address, '')
+  assert.deepEqual(second.workflow.tags, [])
+  assert.deepEqual(Object.keys(steps).filter(key => second.workflow[key]), ['attachments'])
+})
+
+test('mail configuration and retry use the backend exclusively', async t => {
+  const { mailRequest, newRoute } = await import('../src/api/mail.ts')
+  const config = { enabled: true, host: '127.0.0.1', port: 1025, routes: [{ ...newRoute(), address: 'test@localhost' }] }
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, init.method, init.body])
+    return Response.json({ config })
+  })
+  await mailRequest()
+  await mailRequest(config)
+  await mailRequest(undefined, 'delivery')
+  assert.deepEqual(calls, [
+    ['/api/mail', 'GET', undefined],
+    ['/api/mail', 'PUT', JSON.stringify(config)],
+    ['/api/mail/delivery/retry', 'POST', undefined],
+  ])
+})

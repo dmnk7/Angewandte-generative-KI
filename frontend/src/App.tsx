@@ -122,6 +122,31 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   }))
   const [models, setModels] = useState<ModelOption[]>(demo ? MODEL_OPTIONS : [])
   const [modelStatus, setModelStatus] = useState('')
+  useEffect(() => {
+    if (demo) return
+    const controller = new AbortController()
+    let revision = 0
+    async function checkInbox() {
+      try {
+        const response = await fetch('/api/mail/revision', { signal: controller.signal, cache: 'no-store' })
+        if (!response.ok) return
+        const data = await response.json()
+        if (revision !== data.revision) {
+          const items = await listDocuments(controller.signal)
+          setIndexed(items)
+          revision = data.revision
+        }
+      } catch {
+        // A backend restart is temporary. Keep the current document list until the next check.
+      }
+    }
+    const timer = window.setInterval(checkInbox, 10000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [demo])
+
   const [refresh, setRefresh] = useState(0)
   const [isIndexing, setIsIndexing] = useState(false)
   const pending = useRef<AbortController | null>(null)
