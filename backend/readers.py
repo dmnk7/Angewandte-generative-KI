@@ -32,6 +32,10 @@ class _MailText(HTMLParser):
 
 def _mail(data):
     message = BytesParser(policy=policy.default).parsebytes(data)
+    return mail_text(message)
+
+
+def mail_text(message):
     headers = [f"{key}: {message[key]}" for key in ("From", "To", "Cc", "Date", "Subject") if message[key]]
     body = message.get_body(preferencelist=("plain", "html"))
     text = body.get_content() if body else ""

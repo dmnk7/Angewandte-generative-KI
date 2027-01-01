@@ -42,6 +42,7 @@ class Workflow(BaseModel):
         for part in self.destination.split("/") + ([self.documentType] if self.documentType else []):
             if safe_name(part) != part:
                 raise ValueError("Nur relative Unterordner und einfache Typnamen verwenden.")
+        self.tags = list(dict.fromkeys(tag.strip() for tag in self.tags))
         if not (self.attachments or self.includeBody or self.storeOriginal):
             raise ValueError("Mindestens eine Quelle auswählen.")
         if not (self.attachments or self.includeBody) and (self.extract or self.classify or self.autoAssign or self.index):
@@ -159,6 +160,7 @@ def process(delivery: Path, manifest: dict):
     manifest["documents"] = details
     manifest["files"] = [item["file"] for item in details]
     return records
+
 
 async def execute(path: Path, manifest: dict) -> bool:
     """Process a stored intake, optionally adding its readable documents to local search."""

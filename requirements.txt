@@ -23,3 +23,6 @@ bcrypt==4.3.0
 python-docx>=1.2,<2
 defusedxml>=0.7,<1
 openpyxl>=3.1,<4
+
+# Optionaler lokaler SMTP-Empfang
+aiosmtpd>=1.4.6,<2
