@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy, Info, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { ChatMessage, DocumentItem, SourceRef } from '../types'
 import { cn, formatTime } from '../lib/utils'
@@ -12,6 +12,15 @@ interface MessageItemProps {
   activeSourceMarker: number | null
   onSelectSource: (source: SourceRef) => void
   onOpenSuggestions: () => void
+}
+
+function WaitingTime({ start }: { start: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <> ({Math.max(0, Math.floor((now - Date.parse(start)) / 1000))} s)</>
 }
 
 export function MessageItem({
@@ -95,7 +104,10 @@ export function MessageItem({
             <span className="animate-dot h-1.5 w-1.5 rounded-full bg-accent [animation-delay:150ms]" />
             <span className="animate-dot h-1.5 w-1.5 rounded-full bg-accent [animation-delay:300ms]" />
           </div>
-          <span className="text-[11.5px] text-ink-muted">Antwort wird erstellt …</span>
+          <span className="text-[11.5px] text-ink-muted">
+            {message.progress ?? 'Antwort wird erstellt …'}
+            <WaitingTime start={message.createdAt} />
+          </span>
         </div>
       ) : (
         <div className="pl-8">

@@ -54,6 +54,7 @@ export interface ChatMessage {
   content: string
   createdAt: string
   sources: SourceRef[]
+  progress?: string
   status: MessageStatus
   meta?: {
     model: string
@@ -79,12 +80,15 @@ export interface AssistantSettings {
   indexFolder: string
   extraIndexFolders: string[]
   chunkSize: number
+  thinking: boolean
+  maxTokens: number
   temperature: number
   localOnly: boolean
   inboxAddress: string | null
 }
 
 export interface AskResult {
+  limited?: boolean
   text: string
   sources: SourceRef[]
   model: string

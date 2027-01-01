@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS: AssistantSettings = {
   extraIndexFolders: [],
   chunkSize: 800,
   temperature: 0.2,
+  thinking: false,
+  maxTokens: 2048,
   localOnly: true,
   inboxAddress: null,
 }
@@ -108,6 +110,10 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   const [messages, setMessages] = useState<ChatMessage[]>(demo ? createStarterMessages : [])
   const [settings, setSettings] = useState<AssistantSettings>(() => ({
     ...DEFAULT_SETTINGS,
+    thinking: localStorage.getItem('assistant.thinking') === 'true',
+    maxTokens: [512, 1024, 2048, 4096, 8192].find(
+      value => String(value) === localStorage.getItem('assistant.maxTokens'),
+    ) ?? DEFAULT_SETTINGS.maxTokens,
     limits: readLimits(),
     demo,
     model: demo ? DEFAULT_SETTINGS.model : '',
@@ -238,7 +244,11 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           )
         },
         attachment,
+        (progress) => setMessages(current => current.map(message =>
+          message.id === placeholderId ? { ...message, progress } : message,
+        )),
       )
+      if (result.limited) pushToast({ title: 'Tokenlimit erreicht. Antwort möglicherweise unvollständig.', tone: 'warn' })
 
       setMessages((current) =>
         current.map((message) =>
@@ -717,7 +727,12 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           }
           const limitsChanged = next.limits !== settings.limits
           if (limitsChanged) localStorage.setItem(limitsKey, JSON.stringify(next.limits))
-          const reindex = !limitsChanged || foldersChanged.current || next.chunkSize !== settings.chunkSize
+          const generationChanged = next.thinking !== settings.thinking || next.maxTokens !== settings.maxTokens
+          if (generationChanged) {
+            localStorage.setItem('assistant.thinking', String(next.thinking))
+            localStorage.setItem('assistant.maxTokens', String(next.maxTokens))
+          }
+          const reindex = (!limitsChanged && !generationChanged) || foldersChanged.current || next.chunkSize !== settings.chunkSize
           foldersChanged.current = false
           flushSync(() => setSettings(next))
           setSettingsOpen(false)

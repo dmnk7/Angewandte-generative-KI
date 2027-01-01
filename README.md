@@ -220,3 +220,11 @@ Den Entwicklungsserver mit `APP_DEBUG=true bash startDevServer.sh` starten. Unte
 - **Zeitangaben** zeigen Sekunden seit Anfragebeginn. „Warte auf Ollama“ umfasst auch die Verarbeitung der Eingabe. „Ollama sendet Denkschritte“ erscheint nur bei entsprechenden Meldungen des Modells. Die Zeit seit dem letzten Ereignis hilft, eine Pause zu erkennen.
 
 Nur lokal verwenden. Die letzten zehn Anfragen pro Backend-Prozess sind für alle Benutzer mit Zugriff auf diese Seite sichtbar. Die Diagnose hält Metadaten einschließlich Dateinamen im Arbeitsspeicher, keine Fragen, Dokumenttexte, Denkschritte oder Antworten. Zum Abschalten das Backend ohne `APP_DEBUG` neu starten (PowerShell zuvor `Remove-Item Env:APP_DEBUG`).
+
+### Thinking und Antwortlänge
+
+Im Live-Modus unter **Einstellungen** direkt unter „Temperatur“ lassen sich Thinking und das Tokenlimit für Ordnersuche und Direktuploads ändern. Der Browser speichert beide Werte. Sie gelten ab der nächsten Frage und erfordern allein keine Neuindexierung.
+
+- **Thinking** ist standardmäßig aus. Der Server sendet diese Einstellung nur für Modelle, die über Ollama die Fähigkeit `thinking` melden.
+- **Tokenlimit für Denken und Antwort** setzt `num_predict` auf 512, 1024, 2048 (Standard), 4096 oder 8192. Das ist keine Zeitgrenze. Meldet Ollama das Erreichen des Limits, kann die Antwort unvollständig sein. Bei fehlendem Antworttext Thinking ausschalten oder das Limit erhöhen.
+- Bis zum ersten Antworttext zeigt der Chat den aktuellen Schritt und die Wartezeit in Sekunden. „Modell denkt nach“ erscheint nur, wenn der Server entsprechende Daten empfängt. Die Denkschritte selbst werden nicht angezeigt.

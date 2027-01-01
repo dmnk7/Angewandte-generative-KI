@@ -10,8 +10,9 @@ export async function askAssistant(
   signal: AbortSignal,
   update: (text: string) => void,
   attachment?: Attachment,
+  progress?: (message: string) => void,
 ) {
-  if (!settings.demo) return chat(question, settings, history, signal, update, attachment)
+  if (!settings.demo) return chat(question, settings, history, signal, update, attachment, progress)
 
   const result = await mock.askAssistant(question, settings)
   const words = result.text.split(/(?<=\s)/)

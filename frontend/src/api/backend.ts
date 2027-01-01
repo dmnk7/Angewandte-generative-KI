@@ -65,7 +65,7 @@ export function conversation(history: ChatMessage[], question: string, attachmen
   return [...messages, { role: 'user', content: question }]
 }
 
-export async function readAnswer(body: ReadableStream<Uint8Array>, update: (text: string) => void): Promise<AskResult> {
+export async function readAnswer(body: ReadableStream<Uint8Array>, update: (text: string) => void, progress?: (message: string) => void): Promise<AskResult> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -79,15 +79,18 @@ export async function readAnswer(body: ReadableStream<Uint8Array>, update: (text
       for (const line of lines) {
         if (!line.trim()) continue
         const event = JSON.parse(line)
+        if (event.type === 'status') progress?.(event.message)
         if (event.type === 'error') throw new Error(event.message)
         if (event.type === 'delta') {
           text += event.content
           update(text)
         }
         if (event.type === 'done') {
+          if (!text.trim() && event.limited) throw new Error('Tokenlimit vor der Antwort erreicht. Thinking ausschalten oder Limit erhöhen.')
           if (!text.trim()) throw new Error('Das Modell hat keinen Antworttext geliefert.')
           return {
             text,
+            limited: event.limited,
             sources: event.sources,
             model: event.model,
             tokens: event.tokens,
@@ -109,6 +112,7 @@ export async function chat(
   signal: AbortSignal,
   update: (text: string) => void,
   attachment?: Attachment,
+  progress?: (message: string) => void,
 ) {
   const { model, temperature, localOnly } = settings
   const response = await request('/api/chat', {
@@ -117,6 +121,9 @@ export async function chat(
     body: JSON.stringify({
       model,
       temperature,
+      thinking: settings.thinking,
+      maxTokens: settings.maxTokens,
+      progress: true,
       localOnly,
       attachment,
       contextTokens: attachment ? settings.limits.contextTokens : undefined,
@@ -125,7 +132,7 @@ export async function chat(
     signal,
   })
   if (!response.body) throw new Error('Keine Antwort von FastAPI.')
-  return readAnswer(response.body, update)
+  return readAnswer(response.body, update, progress)
 }
 
 export async function uploadDocument(

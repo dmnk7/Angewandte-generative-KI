@@ -244,6 +244,23 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                   display={draft.temperature.toFixed(2).replace('.', ',')}
                   onChange={(value) => setDraft({ ...draft, temperature: value })}
                 />
+                {!draft.demo && (
+                  <div className="space-y-3 text-xs text-ink">
+                    <label className="flex items-center justify-between">
+                      Thinking (bei unterstützten Modellen)
+                      <input type="checkbox" role="switch" checked={draft.thinking}
+                        onChange={event => setDraft({ ...draft, thinking: event.target.checked })} />
+                    </label>
+                    <label className="flex items-center justify-between">
+                      Tokenlimit für Denken und Antwort
+                      <select className="h-8 rounded-md border border-line bg-surface px-2"
+                        value={draft.maxTokens}
+                        onChange={event => setDraft({ ...draft, maxTokens: Number(event.target.value) })}>
+                        {[512, 1024, 2048, 4096, 8192].map(n => <option key={n}>{n}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                )}
               </section>
 
               {!draft.demo && (

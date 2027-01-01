@@ -86,3 +86,13 @@ test('PDF processing defaults to automatic and rejects unknown modes', async () 
   for (const pdfMode of ['auto', 'vision', 'text']) assert(validLimits({ ...defaultLimits, pdfMode }))
   assert.equal(validLimits({ ...defaultLimits, pdfMode: 'other' }), false)
 })
+
+test('keeps progress separate from answers and identifies exhausted generation budgets', async () => {
+  const status = []
+  const body = new Response('{"type":"status","message":"thinking"}\n{"type":"delta","content":"Hi"}\n{"type":"done","limited":true}\n')
+  const result = await readAnswer(body.body, () => {}, message => status.push(message))
+  assert.deepEqual(status, ['thinking'])
+  assert.equal(result.text, 'Hi')
+  assert.equal(result.limited, true)
+  await assert.rejects(readAnswer(new Response('{"type":"done","limited":true}').body, () => {}), /Tokenlimit/)
+})
