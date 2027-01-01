@@ -40,6 +40,9 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1)
     attachment: uploads.Attachment | None = None
     contextTokens: int = Field(32768, ge=2048, le=262144)
+    thinking: bool = False
+    maxTokens: int = Field(2048, ge=256, le=8192)
+    progress: bool = False
     temperature: float = Field(default=0.2, ge=0, le=1)
     localOnly: bool = True
 
@@ -179,9 +182,14 @@ def prepare_chat(request: ChatRequest, debug_pages=None):
 
 
 async def stream_chat(request: ChatRequest):
+    def status(message):
+        return json.dumps({"type": "status", "message": message}) + "\n"
+
     trace = diagnostics.Trace(request)
     try:
         async with client() as api:
+            if request.progress:
+                yield status("Modell wird geprüft …")
             # Recheck the selected model before sending any conversation content.
             entries = [entry async for entry in ollama.models(api, request.localOnly, request.model)]
             if not any(item["name"] == request.model for item in entries):
@@ -196,16 +204,19 @@ async def stream_chat(request: ChatRequest):
                 attachment.images = []
                 attachment.imagePages = []
             trace.step("Anhang vorbereiten" if attachment else "RAG-Suche und Kontextaufbau")
+            if request.progress:
+                yield status("Anhang wird vorbereitet …" if attachment else "Dokumente werden durchsucht …")
             context = [] if diagnostics.enabled else None
             messages, candidates = await asyncio.to_thread(prepare_chat, request, context)
             if context is not None:
                 trace.context = context
             trace.step(f"Kontext: {len(candidates)} Quellen aus {len({s['docId'] for s in candidates})} Dateien")
             payload = dict(model=request.model, messages=messages, stream=True,
-                           options={"temperature": request.temperature, "num_ctx": CONTEXT_TOKENS})
+                           options={"temperature": request.temperature, "num_ctx": CONTEXT_TOKENS,
+                                    "num_predict": request.maxTokens})
+            if "thinking" in capabilities:
+                payload["think"] = request.thinking
             if attachment:
-                if "thinking" in capabilities:
-                    payload["think"] = False
                 # Allow space for visual tokens and text beyond the normal RAG budget.
                 payload["options"]["num_ctx"] = min(
                     request.contextTokens,
@@ -213,9 +224,15 @@ async def stream_chat(request: ChatRequest):
                 )
             answer = []
             trace.step("Warte auf Ollama")
+            if request.progress:
+                yield status("Warte auf Ollama …")
+            thinking_reported = False
             async for event in ollama.chat_events(api, payload):
                 if event["type"] == "thinking":
                     trace.step("Ollama sendet Denkschritte")
+                    if request.progress and not thinking_reported and not answer:
+                        yield status("Modell denkt nach …")
+                        thinking_reported = True
                     continue
                 if event["type"] == "delta":
                     trace.step("Antworttext empfangen")

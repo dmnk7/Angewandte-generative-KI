@@ -108,6 +108,7 @@ async def chat_events(client: httpx.AsyncClient, payload: dict):
             if data.get("done") is True:
                 yield {
                     "type": "done",
+                    **({"limited": True} if data.get("done_reason") == "length" else {}),
                     "model": payload["model"],
                     "tokens": int(data.get("eval_count", 0)),
                     "durationMs": round(data.get("total_duration", 0) / 1_000_000),

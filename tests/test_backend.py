@@ -82,6 +82,23 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.chat())[0]["type"], "error")
         self.assertFalse(any(call.url.path == "/api/chat" for call in self.calls))
 
+    async def test_generation_controls(self):
+        self.tags[0]["capabilities"] = ["completion", "thinking"]
+        await self.chat()
+        self.assertIs(json.loads(self.calls[-1].content)["think"], False)
+        self.payload.update(thinking=True, maxTokens=512, progress=True)
+        self.output[:0] = [{"message": {"thinking": "hidden"}}] * 2
+        self.output[-1]["done_reason"] = "length"
+        events = await self.chat()
+        payload = json.loads(self.calls[-1].content)
+        self.assertTrue(payload["think"])
+        self.assertEqual(payload["options"]["num_predict"], 512)
+        self.assertEqual([e["type"] for e in events], ["status"] * 4 + ["delta", "delta", "done"])
+        self.assertTrue(events[-1]["limited"])
+        self.assertNotIn("hidden", str(events))
+        self.payload["maxTokens"] = 0
+        self.assertEqual((await self.api.post("/api/chat", json=self.payload)).status_code, 422)
+
     async def test_stream_and_history(self):
         self.assertEqual(await self.chat(), [
             {"type": "delta", "content": "Grü"}, {"type": "delta", "content": "ße"},
@@ -89,7 +106,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(json.loads(self.calls[-1].content), {
             "model": "example:7b", "messages": self.payload["messages"],
-            "stream": True, "options": {"temperature": 0.4, "num_ctx": main.CONTEXT_TOKENS},
+            "stream": True, "options": {"temperature": 0.4, "num_ctx": main.CONTEXT_TOKENS, "num_predict": 2048},
         })
         self.payload["messages"] = self.payload["messages"][-1:]
         await self.chat()
@@ -281,10 +298,11 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await send({"imageMB": 1}, "two.pdf", pdf)).status_code, 413)
             doc = (await send({"pixels": 512}, "two.pdf", pdf)).json()
         self.assertEqual(Image.open(io.BytesIO(base64.b64decode(doc["images"][0]))).size, (512, 512))
-        self.tags[0]["capabilities"] = ["completion", "vision"]
-        self.payload.update(attachment=doc, contextTokens=4096)
+        self.tags[0]["capabilities"] = ["completion", "vision", "thinking"]
+        self.payload.update(attachment=doc, contextTokens=4096, thinking=True)
         self.assertEqual((await self.chat())[-1]["type"], "done")
         self.assertEqual(json.loads(self.calls[-1].content)["options"]["num_ctx"], 4096)
+        self.assertTrue(json.loads(self.calls[-1].content)["think"])
         self.payload["contextTokens"] = 0
         self.assertEqual((await self.api.post("/api/chat", json=self.payload)).status_code, 422)
 
