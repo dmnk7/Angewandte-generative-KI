@@ -4,6 +4,79 @@
 
 Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverwaltung. Das System durchsucht lokale Dateien per Chat, beantwortet Fragen direkt mit Angabe der jeweiligen Quelle und organisiert neue sowie bestehende Dokumente automatisch. Da die Kernfunktionen lokal laufen, bleiben sensible Daten auf dem eigenen Rechner.
 
+## Installation und erster Start
+
+Lade das Repository herunter, entpacke gegebenenfalls das ZIP und öffne ein Terminal im Ordner mit dieser README. Du kannst dich vom [Installationsassistenten](#geführte-installation) durch die Einrichtung führen lassen oder die [manuelle Installation](#manuelle-installation) verwenden. Für die [Demo](#frontend-ohne-python-oder-ollama) genügt Node.js mit npm.
+
+**Für den Live-Betrieb muss Ollama separat installiert und gestartet sein.** Die Anwendung und der Assistent installieren weder Ollama noch Modelle und starten oder beenden den Dienst nicht. Ein bestehender Dokumentenindex ist nicht erforderlich.
+
+### Geführte Installation
+
+Für den Assistenten brauchst du nur [Python](https://www.python.org/downloads/) und einen Browser. Wenn Python noch fehlt, installiere am besten Python 3.13. Starte im Projektordner einen der folgenden Befehle.
+
+**macOS oder Linux**
+
+```bash
+python3 prerequisites.py
+```
+
+**Windows PowerShell**
+
+```powershell
+py prerequisites.py
+```
+
+1. Der Assistent öffnet eine lokale Seite. Falls sich kein Fenster öffnet, kopiere die Adresse aus dem Terminal in den Browser. Lass das Terminal geöffnet.
+2. Klicke pro Schritt zuerst auf **Prüfen**. Bei **Erfüllt** geht es mit **Weiter** zur nächsten Voraussetzung. Fehlt etwas, folge den Hinweisen und prüfe erneut. Die angezeigten Befehle führst du selbst in einem anderen Terminal aus. Nach Änderungen am Suchpfad kann ein Neustart des Assistenten in einem neuen Terminal nötig sein.
+3. Der Assistent prüft Python, Node.js, npm, den lokalen Ollama-Dienst, das Chatmodell und ein Embedding-Modell. Für einzelne Anhänge kannst du den letzten Modellcheck **überspringen**.
+4. Starte die Anwendung nach den Anweisungen im letzten Schritt. Klicke anschließend auf **Prüfen**. Auch mit null Dokumenten ist die Einrichtung erfolgreich.
+5. Beende den Assistenten in seinem eigenen Terminal mit **Strg+C**. Lass die Anwendung laufen und folge dem Abschnitt [Erster Funktionstest](#erster-funktionstest).
+
+### Manuelle Installation
+
+1. Installiere Python 3.11–3.13 mit `venv` und `pip` sowie [Node.js](https://nodejs.org/) ab 22.13 mit npm. Für die Paketinstallation ist ein Internetzugang erforderlich.
+2. Installiere [Ollama](https://ollama.com/download) und öffne die Ollama-App. Alternativ kannst du den Dienst mit `ollama serve` starten. Prüfe unter [localhost:11434/api/tags](http://localhost:11434/api/tags), ob eine Modellliste angezeigt wird.
+3. Stelle mindestens ein lokales Chatmodell bereit. Für PDF-Seitenbilder muss es Vision unterstützen. Nur für die Ordnerindexierung brauchst du zusätzlich ein Embedding-Modell. Diese Befehle zeigen Beispiele für den separaten Download, falls die jeweiligen Modelle noch fehlen.
+
+```bash
+ollama pull qwen3.5:9b
+ollama pull nomic-embed-text
+```
+
+**macOS oder Linux mit Bash**
+
+```bash
+bash startDevServer.sh
+```
+
+Das Skript verwendet eine passende `.venv` oder legt `.venv-rag` an, installiert die Python- und npm-Pakete und startet FastAPI und Vite. Die Ports 8000 und 5173 müssen frei sein. Für den nativen Ordnerdialog unter Linux wird Zenity benötigt.
+
+**Windows PowerShell**
+
+Öffne zwei Terminals im Projektordner. Verwende bei Bedarf `py -3.12` oder `py -3.11` statt `py -3.13`. Im ersten Terminal richtest du das Backend ein und startest es.
+
+```powershell
+py -3.13 -m venv .venv-rag
+.\.venv-rag\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv-rag\Scripts\python.exe -m uvicorn backend.main:app --port 8000
+```
+
+Im zweiten Terminal startest du das Frontend.
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run dev
+```
+
+Bei späteren Starts genügt jeweils die letzte Zeile pro Terminal, solange sich die Abhängigkeiten nicht geändert haben. Unter Windows steht derzeit kein nativer Ordnerdialog zur Verfügung. Verwende dort den Direktupload. Die optionale lokale OCR des Ordnerindex ist auf macOS verfügbar.
+
+### Erster Funktionstest
+
+1. Öffne [Lokalassistent](http://127.0.0.1:5173). Schalte unter **Einstellungen** den **Demo-Modus** aus und speichere.
+2. Wähle das Chatmodell und lade über die Büroklammer `tests/manual/ticket.txt` hoch.
+3. Frage „Wie lautet der Buchungscode?“ Die erwartete Antwort ist **RS-69317**. Für diesen Test brauchst du weder einen Index noch ein Embedding-Modell.
+4. Für die Ordnersuche kannst du später einen Ordner wählen und den ersten Index erstellen. Zum Beenden der Anwendung drücke **Strg+C** in den Server-Terminals.
+
 ## Minimal- und Optimalversion
 
 ### Minimalversion
@@ -47,20 +120,11 @@ Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverw
 Mit Node.js 22.13+ im Ordner `frontend` zuerst `npm install` und dann `npm run dev` ausführen.
 Alternativ startet `bash startDevServer.sh --demo` nur Vite.
 Unter http://127.0.0.1:5173 öffnet sich beim ersten Besuch die Demo mit Beispieldateien und simulierten Antworten.
-Der Browser merkt sich nur die Moduswahl. Bei einem früheren Live-Start unter **Einstellungen → Demo-Modus** wieder einschalten und speichern.
+Der Browser merkt sich die Moduswahl. Bei einem früheren Live-Start unter **Einstellungen → Demo-Modus** wieder einschalten und speichern.
 
 ### Live-Chat
 
-Ollama wird separat betrieben. Für einzelne Anhänge genügt ein Chatmodell. Für die Ordnerindexierung wird zusätzlich ein Embedding-Modell benötigt, zum Beispiel `nomic-embed-text`:
-
-```bash
-ollama pull nomic-embed-text
-```
-
-`bash startDevServer.sh` startet FastAPI und Vite. Das Skript nutzt Python 3.11–3.13 und legt bei einer inkompatiblen oder fehlenden `.venv` die separate Umgebung `.venv-rag` an. Alternativ in zwei Terminals starten.
-
-1. Im Projektverzeichnis eine Python-Umgebung anlegen und aktivieren. Dann `python -m pip install -r requirements.txt` und `python -m uvicorn backend.main:app --port 8000` ausführen.
-2. Im Ordner `frontend` wie oben Vite starten.
+Die [Installationsanleitung](#installation-und-erster-start) beschreibt die Voraussetzungen und Startbefehle für den Live-Betrieb.
 
 Unter **Einstellungen → Demo-Modus** das Häkchen entfernen und speichern. Das Modell lässt sich im Chat oder in den Einstellungen wechseln. **Modelle aktualisieren** lädt die Liste erneut.
 
@@ -144,5 +208,5 @@ Der NDJSON-Stream liefert Textteile (`delta`) und am Ende Metadaten (`done`) ode
 
 ### Automatische Tests ohne Ollama
 
-- Im Projektverzeichnis mit aktivierter Python-Umgebung (Python 3.11+) `python -m unittest discover -s tests` ausführen.
+- Im Projektverzeichnis mit aktivierter Python-Umgebung (Python 3.11–3.13) `python -m unittest discover -s tests` ausführen.
 - Im Ordner `frontend` mit Node.js 22.13+ `npm test` und `npm run build` ausführen.

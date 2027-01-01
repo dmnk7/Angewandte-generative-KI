@@ -1,11 +1,11 @@
 # GUI-Prototyp
 
 Klickbarer Prototyp der Oberfläche für den lokalen KI-Assistenten (AP 2).
-Der Demo-Modus läuft eigenständig. Für den Live-Chat siehe [Projektanleitung](../README.md#entwicklung).
+Der Demo-Modus läuft eigenständig. Für den Live-Chat siehe [Projektanleitung](../README.md#installation-und-erster-start).
 
 ## Starten
 
-Voraussetzung: Node.js >= 20.9
+Voraussetzung: Node.js >= 22.13 mit npm
 
 ```bash
 npm install
