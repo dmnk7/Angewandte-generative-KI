@@ -2,15 +2,15 @@
 import base64
 import io
 import struct
-from uuid import uuid4
+from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 import pypdfium2 as pdfium
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from . import pdf_text, readers
-from pathlib import Path
 
 router = APIRouter()
 # Validation ceilings for client-controlled settings, independent of model capacity.

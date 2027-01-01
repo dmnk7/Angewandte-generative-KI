@@ -403,7 +403,7 @@ def _iter_files(root: Path):
     for current, dirs, files in os.walk(root):
         dirs[:] = [name for name in dirs if name not in SKIP_DIRS and not name.startswith(".")]
         for name in files:
-            if name.startswith("."):
+            if name.startswith((".", "~$")):
                 continue
             path = Path(current) / name
             if path.suffix.lower() in KIND_BY_SUFFIX:

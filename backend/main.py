@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import hybrid, ollama, rag, uploads
+from . import hybrid, office, ollama, rag, uploads
 
 app = FastAPI()
 app.include_router(uploads.router)
@@ -88,8 +88,10 @@ async def read_file(doc_id: str):
     path = rag.document_path(doc_id)
     if path is None:
         raise HTTPException(404, "Die Originaldatei wurde nicht gefunden.")
-    media_type = "application/pdf" if path.suffix.lower() == ".pdf" else "text/plain"
-    return FileResponse(path, media_type=media_type, filename=path.name, content_disposition_type="inline",
+    suffix = path.suffix.lower()
+    media_type = office.MEDIA_TYPES.get(suffix, "application/pdf" if suffix == ".pdf" else "text/plain")
+    disposition = "attachment" if suffix in office.MEDIA_TYPES else "inline"
+    return FileResponse(path, media_type=media_type, filename=path.name, content_disposition_type=disposition,
                         headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 

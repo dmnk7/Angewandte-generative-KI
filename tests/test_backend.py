@@ -299,3 +299,15 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.payload["attachment"] = doc
         self.assertEqual((await self.chat())[-1]["type"], "done")
         self.assertIn("Seiten: 2", json.loads(self.calls[-1].content)["messages"][0]["content"])
+
+    async def test_office_original_and_invalid_files(self):
+        for suffix in ["docx", "odt", "xlsx", "ods"]:
+            response = await self.api.post("/api/documents", files={"file": (f"bad.{suffix}", b"broken")})
+            self.assertEqual(response.status_code, 422)
+        path = Path(self.data) / "sheet.ods"
+        path.write_bytes(b"sample")
+        with patch.object(rag, "document_path", return_value=path):
+            response = await self.api.get("/api/documents/sheet/file")
+        self.assertEqual(response.headers["content-type"], "application/vnd.oasis.opendocument.spreadsheet")
+        self.assertIn("attachment", response.headers["content-disposition"])
+        self.assertEqual(response.content, b"sample")

@@ -97,3 +97,8 @@ class OfficeTests(unittest.TestCase):
         doc = self.verify("zahlen.csv", data.encode(), "CSV · A21:B21", "INV-7335")
         self.assertIn("Code\tBetrag", doc.pages[1])
         self.assertIn("43,99", doc.pages[1])
+
+    def test_skip_office_lock_files(self):
+        (self.root / "~$report.docx").write_bytes(b"locked")
+        (self.root / ".~lock.report.odt#").write_bytes(b"locked")
+        self.assertEqual(list(rag._iter_files(self.root)), [])

@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 
 from . import office, sheets
 
-KINDS = {".xlsx": "XLSX", ".ods": "ODS", ".docx": "DOCX", ".odt": "ODT", ".txt": "TXT", ".md": "MD", ".csv": "CSV", ".eml": "EML"}
+KINDS = {ext: ext[1:].upper() for ext in (*office.MEDIA_TYPES, ".txt", ".md", ".csv", ".eml")}
 
 
 class _MailText(HTMLParser):
