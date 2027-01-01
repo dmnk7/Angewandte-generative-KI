@@ -1,3 +1,4 @@
+import { uploadFormats } from '../lib/formats'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, CornerDownRight, FolderOpen, LoaderCircle, Paperclip } from 'lucide-react'
 import type { ChangeEvent, KeyboardEvent } from 'react'
@@ -160,7 +161,7 @@ export function Composer({
             <input
               ref={fileInputRef}
               type="file"
-              accept={demo ? undefined : '.pdf,.txt'}
+              accept={demo ? undefined : uploadFormats}
               onChange={handleFile}
               className="hidden"
             />

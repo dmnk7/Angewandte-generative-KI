@@ -16,6 +16,7 @@ import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
 import { defaultLimits, limitsKey, readLimits } from './lib/uploadLimits'
 import { pickDirectory } from './lib/pickDirectory'
+import { uploadKind } from './lib/formats'
 import { createId, sleep } from './lib/utils'
 import type {
   AssistantSettings,
@@ -395,13 +396,12 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
         }
         const data = await uploadDocument(file, controller.signal, settings.limits)
         if (controller.signal.aborted) return
-        const pdf = /\.pdf$/i.test(data.name)
         const fileUrl = URL.createObjectURL(file)
         urls.current.add(fileUrl)
         const item: DocumentItem = {
           id: data.id,
           name: data.name,
-          kind: pdf ? 'PDF' : 'TXT',
+          kind: uploadKind(data.name),
           folder: 'Anhänge',
           modified: new Date(file.lastModified).toISOString(),
           sizeKb: Math.ceil(file.size / 1024),
@@ -411,7 +411,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           tags: [],
           fileUrl,
           excerpt: data.pages.join(' ').slice(0, 250),
-          pageText: data.pages.map((text, i) => ({ number: i + 1, paragraphs: text.split(/\n+/).filter(Boolean) })),
+          pageText: data.pages.map((text, i) => ({ number: i + 1, heading: data.headings?.[i], paragraphs: text.split(/\n+/).filter(Boolean) })),
         }
         setUploads((current) => [{ item, data }, ...current])
         setActiveUpload(item.id)

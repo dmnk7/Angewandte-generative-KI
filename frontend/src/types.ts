@@ -11,6 +11,7 @@ export interface DocumentPage {
 export interface Attachment {
   id: string
   name: string
+  headings?: string[]
   pages: string[]
   images: string[]
 }

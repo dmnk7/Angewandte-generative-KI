@@ -16,23 +16,17 @@ from langchain_core.embeddings import Embeddings
 from langchain_ollama import OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from . import hybrid, pdf_text
+from . import hybrid, pdf_text, readers
 
 DATA_DIR = Path(os.getenv("ASSISTANT_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 CATALOG_PATH = DATA_DIR / "index.json"
 CHROMA_DIR = DATA_DIR / "chroma"
 COLLECTION = "documents"
-KIND_BY_SUFFIX = {
-    ".pdf": "PDF",
-    ".txt": "TXT",
-    ".md": "MD",
-    ".csv": "CSV",
-    ".eml": "EML",
-}
+KIND_BY_SUFFIX = {".pdf": "PDF", **readers.KINDS}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".chroma", "data"}
 MAX_FILE_BYTES = 40_000_000
 # Erhöhen, wenn sich das Einlesen ändert. Sonst bleiben alte Texte unveränderter Dateien stehen.
-READER_VERSION = 3
+READER_VERSION = 4
 # Obergrenze für den Modellkontext, passend zu CONTEXT_TOKENS in main.py.
 CONTEXT_CHARS = 9000
 SNIPPET_CHARS = 320
@@ -157,6 +151,7 @@ def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
                         metadata={
                             "docId": record["id"],
                             "page": page["number"],
+                            "locator": page.get("heading") or f"S. {page['number']}",
                             "name": record["name"],
                             "folder": record["folder"],
                             "source": str(path),
@@ -255,7 +250,7 @@ def _sources(hits):
             "marker": len(sources) + 1,
             "docId": key[0],
             "page": key[1],
-            "locator": f"S. {key[1]}",
+            "locator": meta.get("locator") or f"S. {key[1]}",
             "snippet": _shorten(passage),
             "score": score,
             "name": meta.get("name") or "",
@@ -281,7 +276,7 @@ def cited_sources(candidates: list[dict], answer: str) -> list[dict]:
 
 def format_context(sources: list[dict]):
     return "\n\n".join(
-        f"[{source['marker']}] Datei: {source['name']}, Seite {source['page']}\n{source['text']}" for source in sources
+        f"[{source['marker']}] Datei: {source['name']}, {source.get('locator') or 'Seite ' + str(source['page'])}\n{source['text']}" for source in sources
     )
 
 
@@ -454,14 +449,7 @@ def _read_document(path: Path, root: Path, shown_root: str, known: dict | None =
 def _extract_pages(path: Path):
     if path.suffix.lower() == ".pdf":
         return pdf_text.read_pages(path) or [{"number": 1, "paragraphs": []}]
-    text = path.read_text(encoding="utf-8", errors="replace")
-    return [{"number": 1, "paragraphs": _paragraphs(text)}]
-
-
-def _paragraphs(text: str):
-    """Trennt an Leerzeilen. Zeilen bleiben erhalten, sonst verlieren CSV-Dateien ihre Datensätze."""
-    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
-    return [part.strip() for part in cleaned.split("\n\n") if part.strip()]
+    return readers.read(path.suffix.lower(), path.read_bytes())
 
 
 _catalog = _read_catalog()

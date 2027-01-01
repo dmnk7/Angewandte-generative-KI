@@ -1,3 +1,4 @@
+import { uploadFormats } from '../lib/formats'
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowUpDown, ChevronRight, Folder, Search, SearchX, Upload, X } from 'lucide-react'
@@ -275,7 +276,7 @@ export function UploadButton({ onUpload, direct }: { direct?: boolean; onUpload:
       {direct ? 'Datei für den Chat hinzufügen' : 'Datei hinzufügen und indexieren'}
       <input
         type="file"
-        accept={direct ? '.pdf,.txt' : undefined}
+        accept={direct ? uploadFormats : undefined}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]

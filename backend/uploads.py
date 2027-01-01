@@ -8,7 +8,8 @@ import pypdfium2 as pdfium
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
-from . import pdf_text
+from . import pdf_text, readers
+from pathlib import Path
 
 router = APIRouter()
 # Validation ceilings for client-controlled settings, independent of model capacity.
@@ -29,12 +30,15 @@ class Attachment(BaseModel):
     id: str = Field(pattern=r"^upload-[a-f0-9]{32}$")
     name: str = Field(min_length=1, max_length=512)
     pages: list[str] = Field(min_length=1, max_length=MAX_PAGES)
+    headings: list[str] = Field(default_factory=list, max_length=MAX_PAGES)
     images: list[str] = Field(default_factory=list, max_length=MAX_PAGES)
 
     @model_validator(mode="after")
     def validate_content(self):
         if sum(map(len, self.pages)) > MAX_CHARS or sum(map(len, self.images)) > MAX_IMAGE_MB * 1_000_000:
             raise ValueError("Anhang zu groß.")
+        if self.headings and len(self.headings) != len(self.pages):
+            raise ValueError("Unvollständige Abschnittstitel.")
         if self.images and len(self.images) != len(self.pages):
             raise ValueError("Unvollständige Seitenbilder.")
         if not self.images and not any(text.strip() for text in self.pages):
@@ -54,7 +58,7 @@ class Attachment(BaseModel):
 
     def sources(self):
         return [
-            dict(marker=i, docId=self.id, page=i, name=self.name, locator=f"S. {i}",
+            dict(marker=i, docId=self.id, page=i, name=self.name, locator=(self.headings[i-1] if self.headings else "") or f"S. {i}",
                  text=text or "(Seitenbild)", snippet=text[:320] or "Seitenbild", score=1.0)
             for i, text in enumerate(self.pages, 1)
         ]
@@ -104,17 +108,27 @@ def upload(file: UploadFile, limits: UploadLimits = Depends()):
         raise HTTPException(422, "Leere Datei oder ungültiger Dateiname.")
     if len(data) > max_bytes:
         raise HTTPException(413, f"Maximal {limits.fileMiB} MiB pro Anhang.")
-    if name.lower().endswith(".pdf"):
+    suffix = Path(name).suffix.lower()
+    headings = []
+    if suffix == ".pdf":
         try:
             pages, images = _pdf(data, limits)
         except (pdfium.PdfiumError, RuntimeError, ValueError, OSError) as exc:
             raise HTTPException(422, "PDF beschädigt oder passwortgeschützt.") from exc
-    elif name.lower().endswith(".txt"):
-        pages, images = [data.decode("utf-8-sig", errors="replace").strip()], []
+    elif suffix in readers.KINDS:
+        try:
+            records = readers.read(suffix, data)
+        except Exception as exc:
+            raise HTTPException(422, "Datei konnte nicht gelesen werden. Format und Passwortschutz prüfen.") from exc
+        if len(records) > MAX_PAGES:
+            raise HTTPException(413, f"Maximal {MAX_PAGES} Abschnitte. Bitte Ordner indexieren.")
+        pages = ["\n\n".join(record["paragraphs"]) for record in records]
+        headings = [record.get("heading", "") for record in records]
+        images = []
     else:
-        raise HTTPException(415, "Bitte eine PDF- oder TXT-Datei auswählen.")
+        raise HTTPException(415, "Unterstützte Formate: PDF, " + ", ".join(readers.KINDS.values()))
     if not pages or not (any(pages) or images):
         raise HTTPException(422, "Die Datei enthält keinen lesbaren Inhalt.")
     if sum(map(len, pages)) > limits.chars:
         raise HTTPException(413, f"Maximal {limits.chars} Zeichen pro Anhang. Bitte Datei teilen oder Ordner indexieren.")
-    return Attachment(id="upload-" + uuid4().hex, name=name, pages=pages, images=images)
+    return Attachment(id="upload-" + uuid4().hex, name=name, pages=pages, images=images, headings=headings)
