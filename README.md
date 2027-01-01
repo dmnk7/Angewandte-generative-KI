@@ -204,7 +204,19 @@ Beide Suchwege liefern unabhängig voneinander bis zu 20 Kandidaten. Bei erkannt
 
 Bei Rückfragen zu einer zitierten Datei haben explizite Seitenangaben wie „Seite 5“ Vorrang. „Rückseite“ bezeichnet Seite 2, „Vorderseite“ Seite 1. Das gilt für getrennt gescannte Seiten. Der Direktupload bleibt davon unberührt. Die Trefferzahl ist keine GUI-Einstellung.
 
-Bei Rückfragen sendet die Oberfläche neben dem Gesprächsverlauf die Dokument-IDs und Seiten der zitierten Quellen mit. Das Backend erkennt typische Rückfragen anhand deutscher Formulierungen, ergänzt die Suchanfrage um die Vorfrage und durchsucht bei gültigen Verweisen die betreffenden Dateien auch auf anderen Seiten. Neue Namen, Kennungen oder ein expliziter Themenwechsel können die Suche wieder auf den gesamten Index ausweiten. Ohne Zitat dient die Vorfrage als Suchhilfe. Diese Zuordnung ist eine Heuristik und benötigt keinen zweiten Chatmodell-Aufruf. Der Gesprächsbezug bleibt auf den jeweiligen Chat beschränkt.
+### Gesprächsverlauf und Korrekturen
+
+Die Oberfläche sendet abgeschlossene Frage-Antwort-Paare und die aktuelle Frage an FastAPI. Ordnersuche und jeder Direktupload haben getrennte Verläufe. Der Verlauf bleibt im Arbeitsspeicher der Seite. „Neue Unterhaltung“ oder ein Neuladen der Seite löscht ihn.
+
+- **Ordnersuche** prüft bei erkannten Rückfragen bis zu vier vorherige Paare bis zur letzten zitierten Antwort oder Ausgangsfrage. Die Vektorsuche über `/api/embed` verwendet gekürzte Vorfragen und die letzte relevante Antwort ohne alte Zitatnummern. Die Volltextsuche verwendet nur Nutzertext. Gültige Quellenverweise können die Suche auf die zitierten Dateien begrenzen. Eine korrigierte Kennung kann diese Einschränkung lösen und das erfragte Merkmal beibehalten. Die Erkennung nutzt deutsche und englische Formulierungen und kann mehrdeutige Fragen falsch zuordnen.
+- **Antwortgenerierung** erhält über `/api/chat` die bisherigen Fragen und Antworten in Reihenfolge. Die aktuelle Frage enthält den neu ausgewählten Dokumentkontext. Alte Zitatnummern werden bei der Anreicherung entfernt. Frühere Antworten dienen der Gesprächsführung. Belege stammen aus dem aktuellen Kontext. Wie viel Verlauf das Modell tatsächlich verarbeitet, hängt von seinem Kontextfenster ab.
+- **Diagnose** zeigt unter `/debug` bei aktiviertem `APP_DEBUG` die Rollenfolge der Chat-Anfrage und bei der Ordnersuche mit Index den verwendeten Suchbereich. Fragen und Antworten stehen dort nicht.
+
+Für einen Funktionstest zwei Textdateien in einem separaten Testordner indexieren. Eine enthält „Reise ZIRKON-4419. Abfahrt 08:15. Ankunft 10:25.“, die andere „Reise RUBIN-9321. Abfahrt 15:10. Ankunft 18:35.“ In derselben Unterhaltung nacheinander fragen:
+
+1. „Wann ist die Abfahrt für ZIRKON-4419?“ Erwartet wird 08:15.
+2. „Nein, ich meinte die Ankunft.“ Erwartet wird 10:25.
+3. „Korrektur: RUBIN-9321.“ Erwartet wird die Ankunft um 18:35 aus der zweiten Datei.
 
 Der NDJSON-Stream liefert Textteile (`delta`) und am Ende Metadaten (`done`) oder einen Fehler (`error`). `done.sources` enthält nur Treffer, deren Nummer die aktuelle Antwort zitiert, z. B. `[2]` oder `[1, 3]`. Ohne gültigen Verweis bleibt die Liste leer. Die Nummern bleiben unverändert, damit die Links zur passenden Seite führen. Dieser Filter prüft die Zuordnung der Nummern, nicht die inhaltliche Richtigkeit einer Aussage.
 
