@@ -120,60 +120,94 @@ def build_index(folders: list[str], chunk_size: int, embedding_model: str):
         return _build_index(folders, chunk_size, embedding_model)
 
 
-def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
-    global _catalog, _store
-    resolved = [_resolve_folder(folder) for folder in folders]
-    display = [_display_path(path) for path in resolved]
-    embeddings = _embeddings or OllamaEmbeddings(model=embedding_model, base_url=_base_url)
+def _chunks(records, chunk_size):
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=max(40, chunk_size // 8),
         # Ohne "" als letzte Stufe wird nie mitten im Wort getrennt.
         separators=["\n\n", "\n", ". ", " "],
     )
+    chunks, ids = [], []
+    for record in records:
+        path = record["path"]
+        if record["status"] != "indexed":
+            continue
+        page_chunks = 0
+        for page in record["pageText"]:
+            text = _page_text(page)
+            if not text:
+                continue
+            pieces = splitter.split_text(text)
+            if record["kind"] in ("CSV", "XLSX", "ODS"):
+                # Include worksheet and header even when a row is retrieved alone.
+                header = page["paragraphs"][0]
+                pieces = [page["heading"] + "\n" + ("" if part.startswith(header) else header + "\n") + part
+                          for part in pieces]
+            for offset, piece in enumerate(pieces):
+                chunk_id = f"{record['id']}:{page['number']}:{offset}"
+                chunks.append(Document(
+                    page_content=piece,
+                    metadata={
+                        "docId": record["id"],
+                        "page": page["number"],
+                        "locator": page.get("heading") or f"S. {page['number']}",
+                        "name": record["name"],
+                        "folder": record["folder"],
+                        "source": str(path),
+                    },
+                ))
+                ids.append(chunk_id)
+                page_chunks += 1
+        record["chunks"] = page_chunks
+        if page_chunks == 0:
+            record["status"] = "failed"
+            record["excerpt"] = "Aus dieser Datei ließ sich kein Text gewinnen."
+
+    return chunks, ids
+
+
+def import_documents(records, embedding_model):
+    """Erweitert den Index ohne die bestehenden Ordner neu einzulesen."""
+    global _store, _catalog
+    with _index_lock:
+        with _lock:
+            known = {item["id"] for item in _catalog["documents"]}
+            model = _catalog.get("embeddingModel") or embedding_model
+            if model != embedding_model and _embeddings is None:
+                raise IndexProblem("Anderes Embedding-Modell im Index.")
+            additions = [dict(record, imported=True) for record in records if record["id"] not in known]
+            if not additions:
+                return
+            chunks, ids = _chunks(additions, _catalog["chunkSize"])
+            if not chunks:
+                raise IndexProblem("Keine lesbaren Dokumente.")
+            if _store is None:
+                _store = _open_store(_embeddings or OllamaEmbeddings(model=model, base_url=_base_url))
+            _store.add_documents(documents=chunks, ids=ids)
+            updated = {**_catalog, "documents": _catalog["documents"] + additions,
+                       "chunks": _catalog["chunks"] + len(chunks), "embeddingModel": model}
+            _write_catalog(updated)
+            _catalog = updated
+            _clear_keywords()
+
+
+def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
+    global _catalog, _store
+    resolved = [_resolve_folder(folder) for folder in folders]
+    display = [_display_path(path) for path in resolved]
+    embeddings = _embeddings or OllamaEmbeddings(model=embedding_model, base_url=_base_url)
     with _lock:
         known = {item["path"]: item for item in _catalog["documents"]}
 
     records = []
-    chunks: list[Document] = []
-    ids: list[str] = []
-
     for root, shown in zip(resolved, display):
         for path in _iter_files(root):
-            record = _read_document(path, root, shown, known.get(str(path)))
-            records.append(record)
-            if record["status"] != "indexed":
+            if path.resolve().is_relative_to((DATA_DIR / "inbox").resolve()):
                 continue
-            page_chunks = 0
-            for page in record["pageText"]:
-                text = _page_text(page)
-                if not text:
-                    continue
-                pieces = splitter.split_text(text)
-                if record["kind"] in ("CSV", "XLSX", "ODS"):
-                    # Include worksheet and header even when a row is retrieved alone.
-                    header = page["paragraphs"][0]
-                    pieces = [page["heading"] + "\n" + ("" if part.startswith(header) else header + "\n") + part
-                              for part in pieces]
-                for offset, piece in enumerate(pieces):
-                    chunk_id = f"{record['id']}:{page['number']}:{offset}"
-                    chunks.append(Document(
-                        page_content=piece,
-                        metadata={
-                            "docId": record["id"],
-                            "page": page["number"],
-                            "locator": page.get("heading") or f"S. {page['number']}",
-                            "name": record["name"],
-                            "folder": record["folder"],
-                            "source": str(path),
-                        },
-                    ))
-                    ids.append(chunk_id)
-                    page_chunks += 1
-            record["chunks"] = page_chunks
-            if page_chunks == 0:
-                record["status"] = "failed"
-                record["excerpt"] = "Aus dieser Datei ließ sich kein Text gewinnen."
+            records.append(read_document(path, root, shown, known.get(str(path))))
+    # Workflow-Importe sind unabhängig von der aktuellen Ordnerauswahl.
+    records.extend(item.copy() for item in known.values() if item.get("imported") and Path(item["path"]).is_file())
+    chunks, ids = _chunks(records, chunk_size)
 
     with _lock:
         _reset_store()
@@ -411,7 +445,9 @@ def _read_catalog():
 
 def _write_catalog(catalog: dict):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    CATALOG_PATH.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary = CATALOG_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(CATALOG_PATH)
 
 
 def _public_document(item: dict, include_pages: bool):
@@ -467,15 +503,18 @@ def _iter_files(root: Path):
                 yield path
 
 
-def _read_document(path: Path, root: Path, shown_root: str, known: dict | None = None) -> dict:
+def file_identity(path: Path, folder: str):
+    return {"id": "doc-" + hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:12],
+            "name": path.name, "path": str(path), "folder": folder}
+
+
+def read_document(path: Path, root: Path, shown_root: str, known: dict | None = None) -> dict:
     relative_parent = path.parent.relative_to(root).as_posix()
     folder = shown_root if relative_parent == "." else f"{shown_root}/{relative_parent}"
     stat = path.stat()
     record = {
-        "id": "doc-" + hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:12],
-        "name": path.name,
+        **file_identity(path, folder),
         "kind": KIND_BY_SUFFIX[path.suffix.lower()],
-        "folder": folder,
         "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
         "sizeKb": max(1, round(stat.st_size / 1024)),
         "pageCount": 0,
@@ -484,7 +523,6 @@ def _read_document(path: Path, root: Path, shown_root: str, known: dict | None =
         "tags": [],
         "excerpt": "",
         "pageText": [],
-        "path": str(path),
         "version": [READER_VERSION, stat.st_mtime_ns, stat.st_size],
     }
     if stat.st_size > MAX_FILE_BYTES:
