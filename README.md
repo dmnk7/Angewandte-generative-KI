@@ -210,3 +210,13 @@ Der NDJSON-Stream liefert Textteile (`delta`) und am Ende Metadaten (`done`) ode
 
 - Im Projektverzeichnis mit aktivierter Python-Umgebung (Python 3.11–3.13) `python -m unittest discover -s tests` ausführen.
 - Im Ordner `frontend` mit Node.js 22.13+ `npm test` und `npm run build` ausführen.
+
+### Live-Diagnose für Ordnersuche und Chat
+
+Den Entwicklungsserver mit `APP_DEBUG=true bash startDevServer.sh` starten. Unter Windows im Backend-Terminal vor dem Start von Uvicorn `$env:APP_DEBUG="true"` setzen. Dann [RAG-Diagnose](http://127.0.0.1:8000/debug) neben dem Chat öffnen. Die Seite aktualisiert sich alle zwei Sekunden. Im Demo-Modus erreichen keine Fragen das Backend.
+
+- **Ordnerindex** zeigt den letzten Indexstand mit Dateinamen, Status und Abschnittszahl. Änderungen im Dateisystem erscheinen erst nach erneuter Indexierung.
+- **Kontext** zeigt pro Anfrage die ausgewählten Seiten. Die Ordnersuche sucht bis zu fünf Treffer, auch mehrere aus derselben Datei. Das Zeichenbudget kann die Auswahl weiter begrenzen. Ein Direktupload verwendet nur den Anhang. Die Antwort kann weniger Quellen zitieren als im Kontext stehen.
+- **Zeitangaben** zeigen Sekunden seit Anfragebeginn. „Warte auf Ollama“ umfasst auch die Verarbeitung der Eingabe. „Ollama sendet Denkschritte“ erscheint nur bei entsprechenden Meldungen des Modells. Die Zeit seit dem letzten Ereignis hilft, eine Pause zu erkennen.
+
+Nur lokal verwenden. Die letzten zehn Anfragen pro Backend-Prozess sind für alle Benutzer mit Zugriff auf diese Seite sichtbar. Die Diagnose hält Metadaten einschließlich Dateinamen im Arbeitsspeicher, keine Fragen, Dokumenttexte, Denkschritte oder Antworten. Zum Abschalten das Backend ohne `APP_DEBUG` neu starten (PowerShell zuvor `Remove-Item Env:APP_DEBUG`).
