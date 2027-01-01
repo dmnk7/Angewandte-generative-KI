@@ -59,7 +59,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e["type"] for e in events], ["delta", "delta", "done"])
         with rag._lock:
             page = (await diagnostics.dashboard()).body.decode()
-        for value in ("Index gerade belegt", "Ollama sendet Denkschritte", "Antworttext empfangen",
+        for value in ("Ollama /api/chat: system → user → assistant → user", "Index gerade belegt", "Ollama sendet Denkschritte", "Antworttext empfangen",
                       "&lt;file&gt;.pdf (doc-1) · S. 2", "0 zitierte Quellen"):
             self.assertIn(value, page)
         for value in ("secret", "private", "Wie geht es dir?", "<file>", "Grü"):
@@ -127,7 +127,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         ]
         with patch.object(rag, "retrieve_sources", return_value=candidates) as search:
             events = await self.chat()
-        search.assert_called_once_with("Wie geht es dir?", 5, follow_up=None)
+        search.assert_called_once_with("Wie geht es dir?", 5, follow_up=None, debug=None)
         context = json.loads(self.calls[-1].content)["messages"][-1]["content"]
         for candidate in candidates:
             self.assertIn(candidate["text"], context)
@@ -170,6 +170,54 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("12.083,20 €", messages[-1]["content"])
         self.assertNotIn("107,00 €", messages[-1]["content"])
         self.assertEqual([s["docId"] for s in events[-1]["sources"]], [history[1]["sources"][0]["docId"]])
+
+    async def test_correction_reaches_embedding_and_chat_without_old_citations(self):
+        history = self.invoice_history()
+        question = "Nein, ich meinte den Gesamtbetrag."
+        self.payload["messages"] = [*history, {"role": "user", "content": question}]
+        with patch.object(rag._store, "similarity_search_with_score",
+                          wraps=rag._store.similarity_search_with_score) as vector:
+            await self.chat()
+        query = vector.call_args.args[0]
+        self.assertIn(history[0]["content"], query)
+        self.assertIn("10 Rasenmäher", query)
+        self.assertNotIn("[2]", query)
+        self.assertTrue(query.endswith(question))
+        messages = json.loads(self.calls[-1].content)["messages"]
+        self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+        self.assertIn("10 Rasenmäher", messages[2]["content"])
+        self.assertIn("handel.txt", messages[-1]["content"])
+        self.assertNotIn("dienst.txt", messages[-1]["content"])
+
+    async def test_corrected_identifier_preserves_field_and_releases_old_document(self):
+        history = self.invoice_history()
+        history[0]["content"] = "Gesamtbetrag der Rechnung XY-999?"
+        question = {"role": "user", "content": "Korrektur: AB-123"}
+        request = main.ChatRequest(model="test", messages=[*history, question])
+        with patch.object(rag._store, "similarity_search_with_score",
+                          wraps=rag._store.similarity_search_with_score) as vector:
+            messages, sources = main.prepare_chat(request)
+        self.assertIn("Letzte Nutzerfrage: Gesamtbetrag", messages[-1]["content"])
+        self.assertIn("Aktuelle Korrektur: Korrektur: AB-123", messages[-1]["content"])
+        query = vector.call_args.args[0]
+        self.assertIn("Gesamtbetrag", query)
+        self.assertIn("AB-123", query)
+        self.assertNotIn("XY-999", query)
+        self.assertNotIn("Rasenmäher", query)
+        self.assertEqual(rag.get_document(sources[0]["docId"])["name"], "dienst.txt")
+
+    async def test_uncited_clarification_and_explicit_new_topic(self):
+        history = self.invoice_history()
+        history[1].pop("sources")
+        for text, expected in [("No, I meant the price.", True), ("Gültig bis?", True),
+                               ("Neues Thema: Was ist der Arbeitslohn?", False)]:
+            request = main.ChatRequest(model="test", messages=[*history, {"role": "user", "content": text}])
+            debug = []
+            with patch.object(rag._store, "similarity_search_with_score",
+                              wraps=rag._store.similarity_search_with_score) as vector:
+                main.prepare_chat(request, debug)
+            self.assertEqual("10 Rasenmäher" in vector.call_args.args[0], expected)
+            self.assertEqual("mit Verlauf" in debug[0], expected)
 
     async def test_topic_changes_do_not_lock_the_chat_to_the_first_invoice(self):
         history = self.invoice_history()
@@ -242,7 +290,9 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
             done = (await self.chat())[-1]
         self.assertEqual(done["sources"][0]["docId"], doc["id"])
         self.assertEqual(done["sources"][0]["page"], 1)
-        message = json.loads(self.calls[-1].content)["messages"][-1]
+        messages = json.loads(self.calls[-1].content)["messages"]
+        self.assertEqual(messages[1:-1], self.payload["messages"][:-1])
+        message = messages[-1]
         self.assertIn("Code: 157", message["content"])
         self.assertNotIn("images", message)
 

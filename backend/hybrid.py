@@ -33,10 +33,15 @@ def requested_page(question: str, current: int) -> int | None:
     return {"front": 1, "back": 2, "next": current + 1, "previous": current - 1}[match.lastgroup]
 
 
+_CLARIFICATION = re.compile(
+    r"^(?:nein|korrektur|falsch|ich mein(?:e|te)|ich wollte|genauer|konkret|nicht|"
+    r"no|actually|correction|i meant|i mean|to clarify|more precisely)\b", re.I,
+)
 _FOLLOW_UP = re.compile(
-    r"^(?:und|auch|außerdem|ausserdem|dann|wieviel|wann|warum|weshalb|wie (?:viel|hoch|lange|teuer)"
+    r"^(?:and|what about|how about|when|why|how much|how many|please clarify|"
+    r"und|auch|außerdem|ausserdem|dann|wieviel|wann|warum|weshalb|wie (?:viel|hoch|lange|teuer)"
     r"|was (?:kostet|kosten|kostete|kosteten))\b"
-    r"|\b(?:davon|dafür|damit|dazu|darin|darauf|darüber|dort|hierzu|diese[rsnm]?|deren|dessen|"
+    r"|\b(?:it|that|those|them|its|their|this|there|davon|dafür|damit|dazu|darin|darauf|darüber|dort|hierzu|diese[rsnm]?|deren|dessen|"
     r"er|ihn|ihm|sie|ihnen|das alles|insgesamt|zusammen|(?:hat|war|kostet|steht|ist) (?:das|es))\b"
     r"|\b(?:mehr details|weitere details|mehr informationen|more details|weitere angaben)\b"
     r"|\bdas\s*[?.!]*$"
@@ -45,7 +50,7 @@ _FOLLOW_UP = re.compile(
     re.I,
 )
 _NEW_TOPIC = re.compile(
-    r"\b(?:anderes thema|neues thema|themenwechsel|andere frage|stattdessen|im vergleich|"
+    r"\b(?:new topic|different question|change of subject|anderes thema|neues thema|themenwechsel|andere frage|stattdessen|im vergleich|"
     r"(?:andere|weitere|alle)[nrsm]? (?:datei|rechnung|dokument|vertrag|verträge|bescheid)\w*)\b", re.I,
 )
 _REFERENCE_WORDS = frozenset("""
@@ -53,6 +58,8 @@ _REFERENCE_WORDS = frozenset("""
     bezahlt zahlen betrag rechnungsbetrag gesamtbetrag preis summe hoch teuer wann nochmal
     diese dieser dieses diesen diesem darin dessen deren rechnung dokument datei
     mehr weitere details informationen angaben more
+    nein korrektur falsch ich meinte meine nicht sondern genauer konkret bitte
+    no actually correction meant mean clarify and what about how when why that this their
 """.split())
 
 
@@ -60,17 +67,25 @@ _REFERENCE_WORDS = frozenset("""
 class FollowUp:
     previous_question: str
     pages: tuple[tuple[str, int], ...]
-    uncited_questions: tuple[str, ...] = ()
+    previous_answer: str = ""
+    uncited_turns: tuple[tuple[str, str], ...] = ()
+
+    def query(self, question: str) -> str:
+        return "\n".join(filter(None, (self.previous_question, self.previous_answer, question)))
 
 
 def is_follow_up(question: str) -> bool:
     text = question.strip()
     if not text or _NEW_TOPIC.search(text):
         return False
-    return bool(_PAGE_REFERENCE.search(text) or _FOLLOW_UP.search(text) or re.fullmatch(
-        r"(?:preis|kosten|gesamtbetrag|summe|rechnungsbetrag|datum|lieferdatum|zahlungsziel|skonto)\s*[?.!]*",
-        text, re.I,
-    ))
+    if _CLARIFICATION.search(text) or _PAGE_REFERENCE.search(text) or _FOLLOW_UP.search(text):
+        return True
+    # Kurze Nachfragen wie „Gültig bis?“ oder „Buchungscode?“ haben oft kein Pronomen.
+    return len(text.split()) <= 2 and not any(_identifier(t) for t in _terms(text))
+
+
+def corrects_identifier(question: str) -> bool:
+    return bool(_CLARIFICATION.search(question.strip()) and any(_identifier(t) for t in _terms(question)))
 
 
 def _normalize(text: str) -> str:
@@ -115,18 +130,27 @@ class KeywordIndex:
 
     def resolve(self, question: str, history: FollowUp) -> FollowUp | None:
         # Auch eine Antwort ohne Quellenmarker kann bereits zu einem neuen Thema gehören.
-        context = FollowUp(history.previous_question, history.pages)
-        for intermediate in history.uncited_questions:
+        context = FollowUp(history.previous_question, history.pages, history.previous_answer)
+        for intermediate, answer in history.uncited_turns:
             if self._changes_topic(intermediate, context):
-                context = FollowUp(intermediate, ())
+                context = FollowUp(intermediate, (), answer)
             else:
-                context = FollowUp(f"{context.previous_question}\n{intermediate}", context.pages)
-        return None if self._changes_topic(question, context) else context
+                context = FollowUp(f"{context.previous_question}\n{intermediate}", context.pages, answer)
+        if not self._changes_topic(question, context):
+            return context
+        # Eine neue Kennung ersetzt das Ziel, nicht das zuletzt erfragte Merkmal.
+        # Alte Nummern und die Antwort dazu dürfen die neue Suche nicht dominieren.
+        if corrects_identifier(question):
+            intent = _TERM.sub(lambda m: "" if _DIGITS.search(m.group()) else m.group(),
+                               context.previous_question.splitlines()[-1])
+            return FollowUp(intent.strip(), ())
+        return None
 
     def _changes_topic(self, question: str, previous: FollowUp) -> bool:
         """Neue Namen, Kennungen oder Dokumenttitel haben Vorrang vor einem einleitenden „und“."""
         prior = {doc_id for doc_id, _ in previous.pages}
-        new = set(_terms(_PAGE_REFERENCE.sub(" ", question))) - set(_terms(previous.previous_question)) - _REFERENCE_WORDS
+        new = set(_terms(_PAGE_REFERENCE.sub(" ", question))) - _REFERENCE_WORDS
+        new -= set(_terms(previous.previous_question))
         if not new:
             return False
         by_name = {key for key, terms in self.names.items() if new.intersection(terms)}
@@ -135,7 +159,7 @@ class KeywordIndex:
         for term in new:
             if prior and self._rank([term], 1, prior):
                 continue
-            if _identifier(term) or self._rank([term], 1):
+            if _identifier(term) or (prior and self._rank([term], 1)):
                 return True
         return False
 
@@ -170,11 +194,15 @@ def search(store: Chroma, keywords: KeywordIndex, question: str, top_k: int,
     """Beide Suchwege auf denselben Dokumenten ausführen, erst nach der Fusion auf Top-K kürzen."""
     limit = top_k * 4
     scope = {key for key, _ in follow_up.pages} if follow_up else set()
-    query = f"{follow_up.previous_question}\n{question}" if follow_up else question
+    query = follow_up.query(question) if follow_up else question
     where = {"docId": {"$in": sorted(scope)}} if scope else None
     vectors = store.similarity_search_with_score(query, k=limit, filter=where)
     # Innerhalb einer bekannten Datei nach dem neuen Detail suchen, auch auf anderen Seiten.
-    lexical = keywords.search(question if scope else query, limit, scope)
+    # Frühere Modellantworten helfen der Vektorsuche, sind aber keine verlässlichen Kennungen.
+    lexical_query = question
+    if follow_up and not scope and not any(_identifier(t) for t in _terms(question)):
+        lexical_query = f"{question}\n{follow_up.previous_question}"
+    lexical = keywords.search(lexical_query, limit, scope)
     documents = {doc.id: doc for doc, _ in vectors}
     semantic = {doc.id: 1 / (1 + max(0.0, distance)) for doc, distance in vectors}
 

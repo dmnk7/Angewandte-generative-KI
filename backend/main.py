@@ -124,21 +124,22 @@ def _follow_up(messages: list[Message]) -> hybrid.FollowUp | None:
     """Bezug nur aus abgeschlossenen Paaren dieses Chats, niemals aus globalem Zustand."""
     if messages[-1].role != "user" or not hybrid.is_follow_up(messages[-1].content):
         return None
-    questions = []
+    turns = []
     pages = ()
     # Ohne Zitat ggf. bis zur Ausgangsfrage zurückgehen, aber nicht über einen Themenwechsel.
     for i in range(len(messages) - 2, 0, -2):
         prompt, reply = messages[i - 1], messages[i]
         if prompt.role != "user" or reply.role != "assistant":
             break
-        questions.append(prompt.content[:500])
+        answer = rag.CITATION.sub("", reply.content).strip()
+        turns.append((prompt.content[:400], answer[:350]))
         pages = tuple((ref.docId, ref.page) for ref in reply.sources)
-        if pages or len(questions) == 3 or not hybrid.is_follow_up(prompt.content):
+        if pages or len(turns) == 4 or not hybrid.is_follow_up(prompt.content):
             break
-    if not questions:
+    if not turns:
         return None
-    questions.reverse()
-    return hybrid.FollowUp(questions[0], pages, tuple(questions[1:]))
+    prompt, answer = turns.pop()
+    return hybrid.FollowUp(prompt, pages, answer, tuple(reversed(turns)))
 
 
 def prepare_chat(request: ChatRequest, debug_pages=None):
@@ -147,7 +148,8 @@ def prepare_chat(request: ChatRequest, debug_pages=None):
     if request.attachment:
         sources = request.attachment.sources()
     else:
-        sources = rag.retrieve_sources(question, RETRIEVAL_TOP_K, follow_up=_follow_up(request.messages))
+        sources = rag.retrieve_sources(question, RETRIEVAL_TOP_K,
+                                       follow_up=_follow_up(request.messages), debug=debug_pages)
     if not sources:
         return messages, []
 
@@ -163,9 +165,14 @@ def prepare_chat(request: ChatRequest, debug_pages=None):
     enriched = [{"role": "system", "content": rag.SYSTEM_PROMPT}, *history]
     last = messages[-1]
     if last["role"] == "user":
+        if len(history) >= 2 and history[-2]["role"] == "user" and hybrid.corrects_identifier(question):
+            question = (f"Letzte Nutzerfrage: {history[-2]['content'][:400]}\n"
+                        f"Aktuelle Korrektur: {question}\n"
+                        "Beantworte nur die letzte Nutzerfrage mit dieser Korrektur. "
+                        "Lasse zuvor verworfene Angaben weg.")
         enriched.append({
             "role": "user",
-            "content": rag.QUESTION_TEMPLATE.format(context=context, question=last["content"]),
+            "content": rag.QUESTION_TEMPLATE.format(context=context, question=question),
         })
     else:
         enriched.append(last)
@@ -209,7 +216,8 @@ async def stream_chat(request: ChatRequest):
             context = [] if diagnostics.enabled else None
             messages, candidates = await asyncio.to_thread(prepare_chat, request, context)
             if context is not None:
-                trace.context = context
+                roles = " → ".join(item["role"] for item in messages)
+                trace.context = [f"  Ollama /api/chat: {roles}", *context]
             trace.step(f"Kontext: {len(candidates)} Quellen aus {len({s['docId'] for s in candidates})} Dateien")
             payload = dict(model=request.model, messages=messages, stream=True,
                            options={"temperature": request.temperature, "num_ctx": CONTEXT_TOKENS,

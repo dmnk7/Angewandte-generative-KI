@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,9 @@ CITATION = re.compile(r"\[([0-9]+(?:\s*,\s*[0-9]+)*)\]")
 # Kurz halten: Kleine Modelle verweigern bei vielen Regeln Antworten, die im Kontext stehen.
 SYSTEM_PROMPT = (
     "Du beantwortest Fragen zu den Dokumenten des Nutzers, auf Deutsch und nur anhand dieser Dokumente. "
+    "Nutze den Gesprächsverlauf für Rückfragen und Bezüge. Die letzte Korrektur des Nutzers hat Vorrang. "
+    "Ändert der Nutzer nur die Kennung, beantworte für die neue Kennung nur die zuletzt erfragte Eigenschaft. "
+    "Frühere Antworten sind keine Belege. "
     "Lies Dokumente wie ein Mensch: Der Name im Adressfeld einer Rechnung (oft nach „An“) ist der Kunde, "
     "er hat die aufgeführten Artikel oder Leistungen gekauft. Der Absender ist der Verkäufer. "
     "Nenne alle zutreffenden Einträge vollständig mit Menge und Bezeichnung. "
@@ -196,7 +200,7 @@ def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
     }
 
 
-def retrieve_sources(question: str, top_k: int, *, follow_up: hybrid.FollowUp | None = None):
+def retrieve_sources(question: str, top_k: int, *, follow_up: hybrid.FollowUp | None = None, debug=None):
     global _store, _keywords
     question = question.strip()
     if not question:
@@ -217,9 +221,13 @@ def retrieve_sources(question: str, top_k: int, *, follow_up: hybrid.FollowUp | 
             indexed = {item["id"]: item["pageCount"] for item in _catalog["documents"] if item["status"] == "indexed"}
             pages = tuple((key, page) for key, page in follow_up.pages
                           if 1 <= page <= indexed.get(key, 0))
-            follow_up = hybrid.FollowUp(follow_up.previous_question, pages, follow_up.uncited_questions) if pages else None
+            follow_up = replace(follow_up, pages=pages) if pages else None
         if follow_up:
             follow_up = _keywords.resolve(question, follow_up)
+        if debug is not None:
+            scope = len({key for key, _ in follow_up.pages}) if follow_up else 0
+            debug.append("  RAG: " + ("mit Verlauf" if follow_up else "aktuelle Frage allein")
+                         + (f" · {scope} zitierte Dateien" if scope else " · gesamter Index"))
         hits = hybrid.search(_store, _keywords, question, max(1, top_k), follow_up)
         return _sources(hits, question, follow_up)
 
