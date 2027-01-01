@@ -64,11 +64,37 @@ ollama pull nomic-embed-text
 
 Unter **Einstellungen → Demo-Modus** das Häkchen entfernen und speichern. Das Modell lässt sich im Chat oder in den Einstellungen wechseln. **Modelle aktualisieren** lädt die Liste erneut.
 
-Im Live-Modus gilt dieselbe Oberfläche wie in der Demo: Ordnerwahl unten im Chat oder in den Einstellungen, rechts die Dateiliste mit Textvorschau. Nach der Ordnerwahl liest das Backend PDF-, Text-, Markdown-, CSV- und EML-Dateien, teilt sie in Abschnitte und legt die Vektoren lokal unter `data/` ab. Fragen im Chat holen die passenden Abschnitte, das Modell antwortet daraus und die Quellen `[1]`, `[2]` öffnen die Vorschau an der Fundstelle.
+Im Live-Modus gilt dieselbe Oberfläche wie in der Demo: Ordnerwahl unten im Chat oder in den Einstellungen, rechts die Dateiliste mit Textvorschau. Nach der Ordnerwahl liest das Backend PDF-, Text-, Office-, OpenDocument-, Markdown-, CSV- und EML-Dateien, teilt sie in Abschnitte und legt die Vektoren lokal unter `data/` ab. Fragen im Chat holen die passenden Abschnitte, das Modell antwortet daraus und die Quellen `[1]`, `[2]` öffnen die Vorschau an der Fundstelle.
 
 FastAPI liest die Umgebungsvariable `OLLAMA_BASE_URL` beim Start (Standard `http://localhost:11434`). Für entfernte Server muss zusätzlich **Nur lokale Verarbeitung** deaktiviert werden. Dabei kann der bisherige Verlauf mit der nächsten Frage übertragen werden. Die lokale Beschränkung prüft die Serveradresse und erkennbare Cloud-Modelle. Wie der Server Anfragen verarbeitet oder protokolliert, liegt beim Betreiber.
 
 Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index` und `/api/documents` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
+
+### Dateiformate und Quellen
+
+Direktupload und Ordnerindex unterstützen dieselben neun Formate. Auf dem Rechner sind weder Microsoft Office noch LibreOffice erforderlich. Nach dem Update den Server neu starten und bestehende Ordner erneut indexieren, damit neue Formate und Abschnittsverweise in die Suche einfließen.
+
+| Dateiformat | Auswertung | Quellenangabe |
+| --- | --- | --- |
+| PDF | Eingebetteter Text, optional OCR und beim Direktupload Seitenbilder | Originalseite |
+| Word DOCX, Writer ODT | Text, Überschriften, Tabellen sowie Kopf- und Fußzeilen | Überschrift oder Abschnittsnummer |
+| Excel XLSX, Calc ODS | Blattname, Zeilen, Spalten und gespeicherte Werte | Blatt und Zellbereich |
+| CSV | Tabellenzeilen mit automatisch erkanntem Trennzeichen | Zeilenbereich |
+| Markdown MD | Text mit Abschnitten anhand von Überschriften mit `#` | Überschrift oder Abschnittsnummer |
+| TXT | UTF-8-Text | Textansicht |
+| EML | Kopfzeilen und Nachrichtentext, ohne Dateianhänge | Textansicht |
+
+Die Office-Vorschau zeigt extrahierte Inhalte. Schriftbild, exakte Druckseiten, eingebettete Bilder und Diagramme werden nicht rekonstruiert. Für visuelle Fragen das Dokument als PDF exportieren und mit **Vision** anhängen. Alte Binärformate wie DOC und XLS zuerst als DOCX, ODT, XLSX oder ODS speichern.
+
+Tabellen werden in Blöcke von bis zu 20 nicht leeren Zeilen eingeteilt. Die erste belegte Zeile dient als Spaltenüberschrift und wird in späteren Blöcken wiederholt. Die erste Spalte der Vorschau enthält die ursprüngliche Zeilennummer. Formeln werden nicht ausgeführt. Gespeicherte Ergebnisse können veraltet sein. Fehlt ein Ergebnis, steht nach Möglichkeit die Formel im Text. Vor wichtigen Berechnungen die Tabelle im Office-Programm neu berechnen und speichern. Die Ordnersuche liefert nur ausgewählte Ausschnitte und eignet sich daher nicht für verlässliche Summen über ganze Arbeitsmappen.
+
+**Kurzer Funktionstest für Office**
+
+1. Eine Datei mit der Überschrift „Vertrag“ und dem Satz „Die Kündigungsfrist beträgt drei Monate.“ als DOCX und ODT speichern.
+2. Beide Dateien einzeln hochladen und jeweils „Wie lange ist die Kündigungsfrist? Bitte mit Quelle.“ fragen. Die Quelle sollte den Abschnitt „Vertrag“ öffnen.
+3. In Excel oder Calc auf dem Blatt „Reisen“ die Spalten „Ziel“ und „Code“ anlegen. In Zeile 2 „Bonn“ und „SOL-3514“ eintragen. Als XLSX und ODS speichern.
+4. Beide Dateien einzeln hochladen und „Wie lautet der Code für Bonn?“ fragen. Erwartet wird SOL-3514 mit einer Quelle für „Reisen · A1:B2“. Beim Anklicken erscheint die Tabelle.
+5. Mit einem verfügbaren Embedding-Modell die Testdateien in einem Testordner indexieren. „Indexierte Ordner“ auswählen, erneut fragen und die Fundstellen prüfen. Eine Neuindexierung ersetzt den aktiven Index.
 
 ### Direktupload und Funktionstest
 
@@ -79,7 +105,17 @@ Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechs
 5. Über die Auswahl oberhalb des Chats zu `shape.pdf` zurückwechseln. Nur das gewählte Dokument und die dazugehörigen Gesprächsrunden werden mit der Frage übermittelt. **Indexierte Ordner** wechselt zurück zur bestehenden Ordnersuche.
 6. **Neue Unterhaltung** entfernt alle Anhänge und den Verlauf. Ein bestehender Ordnerindex bleibt erhalten. Ohne Anhang und ohne indexierte Dateien fordert die Oberfläche zur Dokumentauswahl auf.
 
-Direkte Anhänge landen nicht im Ordnerindex. Sie bleiben bis zum Neuladen, Moduswechsel oder einer neuen Unterhaltung im Tab. FastAPI übergibt den Text der gewählten Datei sowie bei Vision-Modellen die PDF-Seitenbilder an den konfigurierten Ollama-Server. Bei externer Verarbeitung umfasst das auch den ausgewählten Anhang. Bei reinen Textmodellen werden nur verfügbare Texte und OCR-Ergebnisse verwendet.
+Direkte Anhänge landen nicht im Ordnerindex. Sie bleiben bis zum Neuladen, Moduswechsel oder einer neuen Unterhaltung im Tab. FastAPI übergibt den Text der gewählten Datei sowie bei Vision-Modellen die ausgewählten PDF-Seitenbilder an den konfigurierten Ollama-Server. Bei externer Verarbeitung umfasst das auch den ausgewählten Anhang. Bei reinen Textmodellen werden nur verfügbare Texte und OCR-Ergebnisse verwendet.
+
+### PDF-Verarbeitung beim Direktupload
+
+Unter **Einstellungen → Grenzen für Direktuploads → PDF-Verarbeitung** den Modus auswählen und die Datei danach erneut hochladen.
+
+- **Automatisch** ist voreingestellt. Reine Textseiten werden ohne Seitenbild verarbeitet. Seiten ohne Text, mit Anmerkungen oder erkannten Grafiken werden zusätzlich als Bild bereitgestellt. Die Erkennung ist heuristisch.
+- **Nur eingebetteter Text** verzichtet auf Seitenbilder und OCR. Fehlt einer Seite eingebetteter Text, bittet die Anwendung um einen anderen Modus.
+- **Vision** rendert jede Seite. Für die Bildauswertung muss das ausgewählte Ollama-Modell Vision unterstützen.
+
+Die Moduswahl gilt nur für angehängte PDFs. Die Ordnersuche verwendet weiterhin Text und gegebenenfalls die lokale OCR.
 
 ### Grenzen für Direktuploads
 
@@ -94,7 +130,7 @@ Im Live-Modus unter **Einstellungen → Grenzen für Direktuploads** ändern und
 | Lange Bildkante bei maximal 150 dpi | 1.800 px | 256–4.096 px |
 | Obergrenze für den angeforderten Kontext | 32.768 Token | 2.048–262.144 Token |
 
-Die Uploadgrenzen gelten für neue Dateien. Für eine andere Bildauflösung die Datei erneut hochladen. Die Kontextgrenze gilt ab der nächsten Frage zum Anhang. Der Server schätzt den erforderlichen Kontext aus Text, Verlauf und Seitenbildern und begrenzt die Anfrage auf den eingestellten Wert. Das tatsächliche Kontextfenster und der Tokenverbrauch hängen vom Modell und der Ollama-Konfiguration ab. Eine erfolgreiche Dateiübernahme garantiert keine vollständige Auswertung. Bei langen Dokumenten die Auflösung verringern, das Dokument teilen oder die Ordnersuche nutzen.
+Die Uploadgrenzen gelten für neue Dateien. Bei anderen Formaten als PDF sind maximal 128 logische Abschnitte je Direktupload möglich. Für eine andere Bildauflösung die Datei erneut hochladen. Die Kontextgrenze gilt ab der nächsten Frage zum Anhang. Der Server schätzt den erforderlichen Kontext aus Text, Verlauf und Seitenbildern und begrenzt die Anfrage auf den eingestellten Wert. Das tatsächliche Kontextfenster und der Tokenverbrauch hängen vom Modell und der Ollama-Konfiguration ab. Eine erfolgreiche Dateiübernahme garantiert keine vollständige Auswertung. Bei langen Dokumenten die Auflösung verringern, das Dokument teilen oder die Ordnersuche nutzen.
 
 ### Schnittstelle für AP 4
 
