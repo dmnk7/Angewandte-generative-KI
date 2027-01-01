@@ -8,10 +8,12 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import hybrid, office, ollama, rag, uploads
+from . import diagnostics, hybrid, office, ollama, rag, uploads
 
 app = FastAPI()
 app.include_router(uploads.router)
+if diagnostics.enabled:
+    app.include_router(diagnostics.router)
 BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 SERVICE_ERRORS = (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
 UNAVAILABLE = "Ollama ist nicht erreichbar oder hat ungültig geantwortet."
@@ -136,7 +138,7 @@ def _follow_up(messages: list[Message]) -> hybrid.FollowUp | None:
     return hybrid.FollowUp(questions[0], pages, tuple(questions[1:]))
 
 
-def prepare_chat(request: ChatRequest):
+def prepare_chat(request: ChatRequest, debug_pages=None):
     messages = [message.model_dump(exclude={"sources"}) for message in request.messages]
     question = next((item.content for item in reversed(request.messages) if item.role == "user"), "")
     if request.attachment:
@@ -146,6 +148,9 @@ def prepare_chat(request: ChatRequest):
     if not sources:
         return messages, []
 
+    if debug_pages is not None:
+        for source in sources:
+            debug_pages.append(f"  [{source['marker']}] {source['name']} ({source['docId']}) · S. {source['page']}")
     context = rag.format_context(sources)
     # Alte Zitatnummern sind pro Antwort vergeben und können jetzt andere Dokumente meinen.
     history = messages[:-1]
@@ -174,6 +179,7 @@ def prepare_chat(request: ChatRequest):
 
 
 async def stream_chat(request: ChatRequest):
+    trace = diagnostics.Trace(request)
     try:
         async with client() as api:
             # Recheck the selected model before sending any conversation content.
@@ -184,11 +190,17 @@ async def stream_chat(request: ChatRequest):
             attachment = request.attachment
             if attachment and attachment.images and "vision" not in capabilities:
                 if not all(attachment.pages):
+                    trace.finish("Scan ohne Text")
                     yield json.dumps({"type": "error", "message": "Scan ohne Text. Bitte ein Vision-Modell wählen."}) + "\n"
                     return
                 attachment.images = []
                 attachment.imagePages = []
-            messages, candidates = await asyncio.to_thread(prepare_chat, request)
+            trace.step("Anhang vorbereiten" if attachment else "RAG-Suche und Kontextaufbau")
+            context = [] if diagnostics.enabled else None
+            messages, candidates = await asyncio.to_thread(prepare_chat, request, context)
+            if context is not None:
+                trace.context = context
+            trace.step(f"Kontext: {len(candidates)} Quellen aus {len({s['docId'] for s in candidates})} Dateien")
             payload = dict(model=request.model, messages=messages, stream=True,
                            options={"temperature": request.temperature, "num_ctx": CONTEXT_TOKENS})
             if attachment:
@@ -200,15 +212,28 @@ async def stream_chat(request: ChatRequest):
                     CONTEXT_TOKENS + sum(len(m["content"]) for m in messages) // 3 + attachment.image_tokens(),
                 )
             answer = []
+            trace.step("Warte auf Ollama")
             async for event in ollama.chat_events(api, payload):
+                if event["type"] == "thinking":
+                    trace.step("Ollama sendet Denkschritte")
+                    continue
                 if event["type"] == "delta":
+                    trace.step("Antworttext empfangen")
                     answer.append(event["content"])
                 elif event["type"] == "done":
                     # Ein Verweis wie [2] kann über mehrere Stream-Teile verteilt sein.
                     event["sources"] = rag.cited_sources(candidates, "".join(answer))
+                    trace.finish(f"Fertig · {len(event['sources'])} zitierte Quellen")
                 yield json.dumps(event) + "\n"
-    except SERVICE_ERRORS:
+    except SERVICE_ERRORS as exc:
+        trace.finish(f"Fehler: {type(exc).__name__}")
         yield json.dumps({"type": "error", "message": "Antwort fehlgeschlagen. Prüfe Ollama und das gewählte Chatmodell."}) + "\n"
+    except Exception as exc:
+        trace.finish(f"Fehler: {type(exc).__name__}")
+        raise
+    finally:
+        if trace.end is None:
+            trace.finish("Abgebrochen")
 
 
 @app.post("/api/chat")

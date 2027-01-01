@@ -459,3 +459,19 @@ def _extract_pages(path: Path):
 
 
 _catalog = _read_catalog()
+
+
+def debug_inventory():
+    """Don't queue diagnostics behind a potentially slow embedding request."""
+    if not _lock.acquire(blocking=False):
+        return None
+    try:
+        docs = _catalog["documents"]
+        count = sum(d["status"] == "indexed" for d in docs)
+        return [
+            f"{count}/{len(docs)} indexiert · {_catalog.get('chunks', 0)} Abschnitte · "
+            f"{_catalog.get('embeddingModel') or 'kein Embedding-Modell'}",
+            *(f"{d['status']} · {d.get('chunks', 0)} Abschnitte · {d['name']} ({d['id']})" for d in docs),
+        ]
+    finally:
+        _lock.release()

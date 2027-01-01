@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
-from backend import main, rag
+from backend import diagnostics, main, rag
 
 
 class ChatTests(unittest.IsolatedAsyncioTestCase):
@@ -47,6 +47,30 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         response = await self.api.post("/api/chat", json=self.payload)
         self.assertEqual(response.status_code, 200)
         return [json.loads(line) for line in response.text.splitlines()]
+
+    async def test_diagnostics(self):
+        self.enterContext(patch.object(diagnostics, "enabled", True))
+        self.addCleanup(diagnostics.recent.clear)
+        sources = [dict(marker=1, docId="doc-1", page=2, name="<file>.pdf",
+                        text="secret text", snippet="secret snippet")]
+        self.output.insert(0, {"message": {"thinking": "private"}})
+        with patch.object(rag, "retrieve_sources", return_value=sources):
+            events = await self.chat()
+        self.assertEqual([e["type"] for e in events], ["delta", "delta", "done"])
+        with rag._lock:
+            page = (await diagnostics.dashboard()).body.decode()
+        for value in ("Index gerade belegt", "Ollama sendet Denkschritte", "Antworttext empfangen",
+                      "&lt;file&gt;.pdf (doc-1) · S. 2", "0 zitierte Quellen"):
+            self.assertIn(value, page)
+        for value in ("secret", "private", "Wie geht es dir?", "<file>", "Grü"):
+            self.assertNotIn(value, page)
+
+    async def test_inventory(self):
+        docs = [dict(name=f"{i}.pdf", id=str(i), status="indexed", chunks=2) for i in range(7)]
+        with patch.object(rag, "_catalog", {"documents": docs, "chunks": 14}):
+            page = (await diagnostics.dashboard()).body.decode()
+        self.assertIn("7/7 indexiert · 14 Abschnitte", page)
+        self.assertEqual(page.count(".pdf ("), 7)
 
     async def test_discovery(self):
         self.tags.extend([{"name": "vector", "capabilities": ["embedding"]},

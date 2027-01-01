@@ -101,6 +101,8 @@ async def chat_events(client: httpx.AsyncClient, payload: dict):
             text = data.get("message", {}).get("content", "")
             if not isinstance(text, str):
                 raise ValueError("Invalid message")
+            if not text and data.get("message", {}).get("thinking"):
+                yield {"type": "thinking"}
             if text:
                 yield {"type": "delta", "content": text}
             if data.get("done") is True:
