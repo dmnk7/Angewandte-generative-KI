@@ -355,6 +355,7 @@ export async function requestSortSuggestions(documents: DocumentItem[]): Promise
 const KIND_BY_EXTENSION: Record<string, DocKind> = {
   pdf: 'PDF',
   docx: 'DOCX',
+  odt: 'ODT',
   doc: 'DOCX',
   xlsx: 'XLSX',
   xls: 'XLSX',

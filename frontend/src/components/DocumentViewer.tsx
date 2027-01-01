@@ -155,7 +155,7 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
               {document.folder.replaceAll('/', ' / ')}
             </p>
 
-            {currentPage?.heading ? (
+            {currentPage?.heading && currentPage.heading !== currentPage.paragraphs[0] ? (
               <h3 className="mb-3 font-serif text-[1.22em] font-semibold leading-snug text-neutral-900">
                 {currentPage.heading}
               </h3>
@@ -179,7 +179,7 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
             </div>
 
             <div className="mt-10 border-t border-neutral-200 pt-2 text-center text-[0.68em] text-neutral-500">
-              Seite {page} von {totalPages}
+              {currentPage?.heading && document.kind !== 'PDF' ? 'Abschnitt' : 'Seite'} {page} von {totalPages}
             </div>
           </article>
         )}

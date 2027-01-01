@@ -4,6 +4,7 @@ import { cn } from '../lib/utils'
 
 const KIND_MAP: Record<DocKind, { Icon: typeof FileText; label: string }> = {
   PDF: { Icon: FileText, label: 'PDF' },
+  ODT: { Icon: FileType, label: 'Writer' },
   DOCX: { Icon: FileType, label: 'Word' },
   XLSX: { Icon: FileSpreadsheet, label: 'Tabelle' },
   CSV: { Icon: FileSpreadsheet, label: 'CSV' },

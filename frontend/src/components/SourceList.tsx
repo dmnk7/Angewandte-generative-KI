@@ -65,7 +65,7 @@ export function SourceList({ sources, documents, activeMarker, onSelect }: Sourc
                   <Folder size={10} />
                   <span className="truncate">{document ? document.folder.replaceAll('/', ' / ') : 'unbekannt'}</span>
                   <span>,</span>
-                  <span className="shrink-0">{source.locator}</span>
+                  <span className="max-w-[75%] truncate" title={source.locator}>{source.locator}</span>
                 </div>
 
                 <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-ink-muted">{source.snippet}</p>

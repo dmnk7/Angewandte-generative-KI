@@ -4,7 +4,9 @@ from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
 
-KINDS = {".txt": "TXT", ".md": "MD", ".csv": "CSV", ".eml": "EML"}
+from . import office
+
+KINDS = {".docx": "DOCX", ".odt": "ODT", ".txt": "TXT", ".md": "MD", ".csv": "CSV", ".eml": "EML"}
 
 
 class _MailText(HTMLParser):
@@ -67,6 +69,8 @@ def sections(blocks):
 def read(suffix: str, data: bytes) -> list[dict]:
     if suffix not in KINDS:
         raise ValueError("Unbekanntes Format")
+    if suffix in (".docx", ".odt"):
+        return sections(office.writer_blocks(suffix, data))
     text = _mail(data) if suffix == ".eml" else data.decode("utf-8-sig", errors="replace")
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if suffix == ".md":
