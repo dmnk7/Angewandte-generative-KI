@@ -10,6 +10,8 @@ Lade das Repository herunter, entpacke gegebenenfalls das ZIP und öffne ein Ter
 
 **Für den Live-Betrieb muss Ollama separat installiert und gestartet sein.** Die Anwendung und der Assistent installieren weder Ollama noch Modelle und starten oder beenden den Dienst nicht. Ein bestehender Dokumentenindex ist nicht erforderlich.
 
+Für die optionale [lokale Mail-Weiterleitung](#lokaler-mail-empfang) ist kein eigenes Postfach erforderlich. Der SMTP-Empfang ist bei der Installation ausgeschaltet.
+
 ### Geführte Installation
 
 Für den Assistenten brauchst du nur [Python](https://www.python.org/downloads/) und einen Browser. Wenn Python noch fehlt, installiere am besten Python 3.13. Starte im Projektordner einen der folgenden Befehle.
@@ -85,7 +87,7 @@ Bei späteren Starts genügt jeweils die letzte Zeile pro Terminal, solange sich
 * Quellenverweise
 * Benutzeroberfläche (GUI)
 * Dokumenten-Management
-* Mails lesen -> Mailserver zum forwarden
+* [Dokumente aus lokal weitergeleiteten E-Mails übernehmen](#lokaler-mail-empfang)
 
 ### Optimalversion (Nice-to-have)
 
@@ -242,3 +244,56 @@ Im Live-Modus unter **Einstellungen** direkt unter „Temperatur“ lassen sich 
 - **Thinking** ist standardmäßig aus. Der Server sendet diese Einstellung nur für Modelle, die über Ollama die Fähigkeit `thinking` melden.
 - **Tokenlimit für Denken und Antwort** setzt `num_predict` auf 512, 1024, 2048 (Standard), 4096 oder 8192. Das ist keine Zeitgrenze. Meldet Ollama das Erreichen des Limits, kann die Antwort unvollständig sein. Bei fehlendem Antworttext Thinking ausschalten oder das Limit erhöhen.
 - Bis zum ersten Antworttext zeigt der Chat den aktuellen Schritt und die Wartezeit in Sekunden. „Modell denkt nach“ erscheint nur, wenn der Server entsprechende Daten empfängt. Die Denkschritte selbst werden nicht angezeigt.
+
+## Lokaler Mail-Empfang
+
+Ein Desktop-Mailprogramm auf demselben Rechner kann eine Nachricht direkt an den laufenden Assistenten weiterleiten. Der Assistent empfängt ausschließlich über SMTP. Er liest kein persönliches Postfach aus, benötigt keine Zugangsdaten und versendet keine Nachrichten. Es gibt keine Weiterleitung an externe Empfänger.
+
+### Einrichtung im Assistenten
+
+1. Nach einem Update Backend und Frontend neu starten. `bash startDevServer.sh` installiert auch `aiosmtpd`. Bei manueller Installation zuerst in der Backend-Umgebung `python -m pip install -r requirements.txt` ausführen. Ein einzelner FastAPI-Prozess genügt.
+2. Im Live-Modus **Einstellungen → Lokaler Mail-Empfang** öffnen. Standardwerte sind `127.0.0.1` und Port `1025`. Erlaubt sind Loopback-Adressen, etwa `127.0.0.1` oder `::1`. Bei einem Portkonflikt in beiden Programmen denselben freien Port wählen.
+3. **Route hinzufügen** wählen. Empfängeradresse, Zielordner und Aktionen festlegen. Es gibt keine vorinstallierten Empfänger. Die Adressen der folgenden Tabelle sind Beispiele.
+4. **SMTP-Empfang aktivieren** einschalten und **Mail-Einstellungen übernehmen** anklicken. Diese Schaltfläche speichert die Mail-Konfiguration separat und sofort. Der Status muss „aktiv“ anzeigen.
+5. Zum Abschalten den Schalter ausschalten und erneut **Mail-Einstellungen übernehmen** anklicken. Bereits gespeicherte Nachrichten bleiben erhalten. Ein Wechsel in die Demo oder das Schließen des Browsers beendet den Empfänger im laufenden Backend nicht.
+
+| Beispieladresse | Zielordner | Ausgewählte Aktionen |
+|---|---|---|
+| `store@localhost` | `Eingang` | Nur Anhänge speichern |
+| `analyse@localhost` | `Analyse` | Original sichern, Anhänge speichern, Nachrichtentext einbeziehen, Informationen extrahieren, Dokumenttyp erkennen, nach Typ ablegen und in die Ordnersuche aufnehmen |
+| `invoice@localhost` | `Finanzen/Rechnungen` | Anhänge speichern, Informationen extrahieren, in die Ordnersuche aufnehmen, fester Typ „Rechnung“, Tags „Finanzen,Privat“ |
+
+Der tatsächliche SMTP-Empfänger (`RCPT TO`) bestimmt die Route. Die Kopfzeilen `To` und `Cc` dienen nur als Metadaten. Groß- und Kleinschreibung spielen bei der Zuordnung keine Rolle. Pro Zustellung genau eine lokale Zieladresse verwenden. Unbekannte Empfänger werden mit SMTP 550 abgewiesen. Die gesamte MIME-Nachricht darf einschließlich Kodierung höchstens 25 MiB und 250 MIME-Teile umfassen. Ohne passende Inhalte wird sie abgewiesen. Für reine Textnachrichten „Nachrichtentext einbeziehen“ oder die Originalablage aktivieren.
+
+### Thunderbird als Beispiel für eine lokale Sendeidentität
+
+Der normale SMTP-Server des Mailanbieters kann die lokale Adresse des Assistenten nicht erreichen. Eine eigene Absenderidentität erlaubt es, beim Weiterleiten gezielt den lokalen Ausgangsserver auszuwählen. Den bisherigen Standardserver und das Standardkonto beibehalten.
+
+1. In Thunderbird **Konten-Einstellungen → Postausgangs-Server (SMTP) → Hinzufügen** öffnen. Beschreibung „Lokaler Assistent“, Server `127.0.0.1`, Port `1025`, Verbindungssicherheit „Keine“, Authentifizierung „Keine Authentifizierung“. Keinen Benutzernamen und kein Passwort eintragen. Diese Einstellungen ausschließlich für den lokalen Server verwenden.
+2. In den Konten-Einstellungen das bestehende Konto auswählen. Unter **Weitere Identitäten** bzw. **Identitäten verwalten** eine Identität hinzufügen. Als Anzeigenamen „Nur lokal“, als E-Mail-Adresse z. B. `absender@localhost` und als Postausgangsserver ausdrücklich „Lokaler Assistent“ wählen. Es wird kein neues Empfangskonto benötigt.
+3. In den Einstellungen für Kopien und Ordner der neuen Identität die gesendete Kopie deaktivieren oder unter „Lokale Ordner“ ablegen. Auch Entwürfe können je nach Kontoeinstellung beim Anbieter gespeichert werden. Bei vertraulichen Dokumenten diese Einstellung vor dem Weiterleiten prüfen.
+4. Die Nachricht weiterleiten. Im Feld **Von** die Identität „Nur lokal“ auswählen, als einzigen Empfänger eine konfigurierte Route eintragen und kontrollieren, dass die gewünschten Anhänge enthalten sind. Erst dann senden. Bei der nächsten normalen Mail wieder die normale Identität verwenden.
+
+Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [das Anlegen eines SMTP-Servers](https://support.mozilla.org/en-US/kb/manual-account-configuration) und [die Zuordnung eines Ausgangsservers zu einer Identität](https://support.mozilla.org/en-US/kb/configuration-options-accounts). Andere Desktop-Clients brauchen eine separat wählbare SMTP-Konfiguration. Serverseitige Weiterleitungsregeln, Webmail und ein Telefon auf einem anderen Gerät erreichen diesen Loopback-Empfänger nicht.
+
+### Funktionstest
+
+1. Die Beispielrouten `store@localhost` und `analyse@localhost` wie oben anlegen. Eine Testnachricht mit `tests/manual/ticket.txt` an die Speicherroute senden.
+2. **Lokaler Mail-Empfang → Letzte Eingänge → Aktualisieren** wählen. Den Eintrag aufklappen und den angegebenen Ordner prüfen. Die Datei ist gespeichert und erscheint noch nicht in der Ordnersuche.
+3. Dieselbe Datei über die Analyseroute senden. Bei laufendem lokalem Ollama mit Embedding-Modell auf „indexiert“ warten. Die Dateiliste aktualisiert sich innerhalb von etwa zehn Sekunden. Ohne aktiven Direktanhang im Chat „Wie lautet der Buchungscode?“ fragen. Erwartet wird **RS-69317**.
+4. Bei einem Verarbeitungsfehler die Ursache beheben, etwa das lokale Embedding-Modell verfügbar machen. Unter den letzten 20 Eingängen den Eintrag öffnen und **Erneut verarbeiten** wählen. Erneutes Senden erzeugt dagegen eine weitere Zustellung.
+
+### Verarbeitung und Datenschutz
+
+- Die Anwendung speichert die Konfiguration unter `data/mail.json` und jede Zustellung separat unter `data/inbox/<Zielordner>/<ID>/`. `ASSISTANT_DATA_DIR` ersetzt das Datenverzeichnis. Zielordner sind relative Unterordner. Die Ablage erfolgt unverschlüsselt. Lokale Benutzer und Programme mit Zugriff auf diese Daten können sie lesen.
+- `manifest.json` enthält die ausgewählten Kopfzeilen, SMTP-Absender und Empfänger, Dateinamen, Aktionen, Tags und Verarbeitungsstatus. „Original sichern“ legt zusätzlich `original.eml` einschließlich sämtlicher Inhalte ab. „Nachrichtentext einbeziehen“ erzeugt ein eigenes Textdokument mit Kopfzeilen. HTML wird als Text gelesen. Auch Anhänge einer als Nachricht weitergeleiteten Mail werden berücksichtigt.
+- Anhänge werden nummeriert. Nicht unterstützte Dateitypen erhalten zusätzlich `.bin` und werden nicht indexiert. Der Empfang prüft keine Schadsoftware. Nur vertrauenswürdige Dokumente öffnen. Jeder lokale Prozess, der den Port erreicht, kann an konfigurierte Adressen zustellen. Es gibt keine Absenderprüfung oder TLS. Keinen Port ins Netzwerk weiterleiten.
+- Die Informationsextraktion schreibt Seitenzahl, Textauszug sowie erkannte Datums- und Betragsmuster ins Manifest. Die Klassifikation nutzt lokale Schlüsselwörter für Rechnung, Versicherung, Vertrag und Sonstiges. Ein fester Typ hat Vorrang. Die automatische Ablage verschiebt jede Datei in einen Typ-Unterordner ihrer Zustellung. Diese Regeln können Angaben übersehen oder falsch zuordnen.
+- Nur die Aktion „In die Ordnersuche aufnehmen“ benötigt für die Mail-Verarbeitung ein lokales Ollama mit passendem Embedding-Modell. Der Import nutzt die vorhandenen Leser, die verfügbare OCR, die Abschnittsbildung und den gemeinsamen RAG-Index. Eingangsdateien werden bei normalen Ordnerscans übersprungen. Explizit indexierte Importe bleiben auch nach einem Wechsel der Suchordner im Index. Beim Löschen von Dateien den Ordnerindex neu aufbauen, um sie auch aus dem Suchbestand zu entfernen.
+- Die SMTP-Bestätigung erfolgt nach lokaler Speicherung. Die weitere Verarbeitung läuft im Hintergrund. Beim Backend-Start werden wartende Zustellungen fortgesetzt. Für reine Ablage ist kein Chatmodell nötig.
+
+### Technische Integration
+
+`backend/smtp_receiver.py` übernimmt den SMTP-Dialog. `backend/mail_routes.py` prüft die Routen und übersetzt MIME in ein `Intake`. `backend/mail.py` verwaltet Lebenszyklus, Konfiguration und Verarbeitungsaufträge. `backend/workflows.py` nimmt Dateien und Metadaten unabhängig vom Transport entgegen. Weitere Eingänge können dieselben Funktionen `store` und `execute` nutzen. `backend/rag.py` ergänzt den bestehenden Index. Die Oberfläche verwendet `GET` und `PUT /api/mail`, `GET /api/mail/revision` und `POST /api/mail/{id}/retry`.
+
+Die automatischen Tests unter `tests/test_mail.py` verwenden einen temporären lokalen TCP-Port, synthetische Nachrichten und Test-Embeddings. Die Testumgebung muss Loopback-Verbindungen erlauben.
