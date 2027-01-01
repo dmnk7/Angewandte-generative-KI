@@ -29,6 +29,7 @@ MAX_FILE_BYTES = 40_000_000
 READER_VERSION = 5
 # Obergrenze für den Modellkontext, passend zu CONTEXT_TOKENS in main.py.
 CONTEXT_CHARS = 9000
+SHORT_DOCUMENT_PAGES = 3
 SNIPPET_CHARS = 320
 CITATION = re.compile(r"\[([0-9]+(?:\s*,\s*[0-9]+)*)\]")
 # Kurz halten: Kleine Modelle verweigern bei vielen Regeln Antworten, die im Kontext stehen.
@@ -220,48 +221,96 @@ def retrieve_sources(question: str, top_k: int, *, follow_up: hybrid.FollowUp | 
         if follow_up:
             follow_up = _keywords.resolve(question, follow_up)
         hits = hybrid.search(_store, _keywords, question, max(1, top_k), follow_up)
-        return _sources(hits)
+        return _sources(hits, question, follow_up)
 
 
-def _sources(hits):
-    """Macht aus Treffern Quellen mit ganzen Seiten, solange der Kontext reicht.
+def _sources(hits, question="", follow_up=None):
+    """Erst Suchtreffer, dann ergänzende Seiten. Jede Seite bleibt einzeln zitierbar."""
+    ids = {doc.metadata["docId"] for doc, _ in hits}
+    if follow_up:
+        ids.update(doc_id for doc_id, _ in follow_up.pages)
+    files = {item["id"]: item for item in _catalog["documents"]
+             if item["id"] in ids and item["status"] == "indexed"}
+    pages = {(doc_id, page["number"]): page for doc_id, item in files.items()
+             for page in item["pageText"]}
 
-    Ein Abschnitt allein kann mitten in einer Tabelle enden. Passt die ganze Seite nicht
-    mehr, bleibt der vollständige Abschnitt. Gekürzt wird nur die Vorschau in der Oberfläche.
-    """
-    wanted = {(doc.metadata["docId"], doc.metadata["page"]) for doc, _ in hits}
-    pages = {(item["id"], page["number"]): _page_text(page)
-             for item in _catalog["documents"] for page in item["pageText"]
-             if (item["id"], page["number"]) in wanted}
-    sources: list[dict] = []
-    whole_pages = set()
+    def page_hit(key):
+        doc_id, number = key
+        page = pages[key]
+        return Document(page_content=_page_text(page), metadata={
+            "docId": doc_id, "page": number, "name": files[doc_id]["name"],
+            "locator": page.get("heading") or f"S. {number}",
+        }), 0.0
+
+    # Explizite Seitenangaben dürfen auch außerhalb der besten Suchtreffer liegen.
+    anchors = follow_up.pages if follow_up and follow_up.pages else [
+        (doc.metadata["docId"], doc.metadata["page"]) for doc, _ in hits[:1]
+    ]
+    preferred = []
+    for doc_id, current in anchors:
+        key = (doc_id, hybrid.requested_page(question, current))
+        if key in pages and key not in preferred:
+            preferred.append(key)
+    ranked = [page_hit(key) for key in preferred] + hits
+    # Erst Platz für die Treffer sichern, auch bei mehreren Abschnitten pro Seite.
+    selected = {}
     remaining = CONTEXT_CHARS
-    for document, score in hits:
-        meta = document.metadata
-        key = (meta.get("docId"), int(meta.get("page") or 1))
-        if key in whole_pages:
+    for document, score in ranked:
+        key = (document.metadata["docId"], document.metadata["page"])
+        text = document.page_content
+        if key not in pages or not text or len(text) > remaining:
             continue
-        passage = document.page_content
-        text = pages.get(key) or passage
-        # Bereits übernommene Abschnitte derselben Seite gehen in der ganzen Seite auf.
-        partial = [source for source in sources if (source["docId"], source["page"]) == key]
-        if not partial and len(text) <= remaining:
-            whole_pages.add(key)
-        elif len(passage) <= remaining:
-            text = passage
-        else:
+        if key in preferred and key in selected:
             continue
+        selected.setdefault(key, []).append((document, score, text))
         remaining -= len(text)
-        sources.append({
-            "marker": len(sources) + 1,
-            "docId": key[0],
-            "page": key[1],
-            "locator": meta.get("locator") or f"S. {key[1]}",
-            "snippet": _shorten(passage),
-            "score": score,
-            "name": meta.get("name") or "",
-            "text": text,
-        })
+
+    def complete(keys):
+        """Eine Gruppe nur dann erweitern, wenn sie als Ganzes passt."""
+        nonlocal remaining
+        replacements = {}
+        cost = 0
+        for key in keys:
+            if key not in pages:
+                continue
+            page, score = page_hit(key)
+            text = page.page_content
+            if not text:
+                continue
+            old = selected.get(key, [])
+            cost += len(text) - sum(len(part) for _, _, part in old)
+            doc, rank = old[0][:2] if old else (page, score)
+            replacements[key] = [(doc, rank, text)]
+        if cost <= remaining:
+            remaining -= cost
+            selected.update(replacements)
+
+    matched = list(selected)
+    for doc_id in dict.fromkeys(key[0] for key in matched):
+        count = files[doc_id]["pageCount"]
+        if count <= SHORT_DOCUMENT_PAGES:
+            complete((doc_id, number) for number in range(1, count + 1))
+    for key in matched:
+        complete([key])
+    for doc_id, number in matched:
+        for neighbor in (number - 1, number + 1):
+            if (doc_id, neighbor) not in selected:
+                complete([(doc_id, neighbor)])
+
+    sources = []
+    for group in selected.values():
+        for document, score, text in group:
+            meta = document.metadata
+            sources.append({
+                "marker": len(sources) + 1,
+                "docId": meta["docId"],
+                "page": meta["page"],
+                "locator": meta.get("locator") or f"S. {meta['page']}",
+                "snippet": _shorten(document.page_content),
+                "score": score,
+                "name": meta["name"],
+                "text": text,
+            })
     return sources
 
 

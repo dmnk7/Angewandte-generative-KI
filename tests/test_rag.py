@@ -1,10 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from langchain_core.embeddings import DeterministicFakeEmbedding, Embeddings
 
-from backend import pdf_text, rag
+from backend import hybrid, pdf_text, rag
 
 
 class GardenEmbeddings(Embeddings):
@@ -48,6 +49,41 @@ class RagTests(unittest.TestCase):
     def tearDown(self):
         self.data.cleanup()
         self.folder.cleanup()
+
+    def index_pages(self, texts):
+        (Path(self.folder.name) / "ausweis.pdf").touch()
+        pages = [dict(number=i, paragraphs=[text]) for i, text in enumerate(texts, 1)]
+        with patch.object(rag, "_extract_pages", return_value=pages):
+            rag.build_index([self.folder.name], 400, "test")
+        return rag.list_documents()[0]["id"]
+
+    def test_front_hit_includes_separately_citable_back(self):
+        doc_id = self.index_pages(["Führerschein ABC-7788", "B 01.02.03"])
+        sources = rag.retrieve_sources("ABC-7788", 1)
+        self.assertEqual([s["page"] for s in sources], [1, 2])
+        self.assertIn("01.02.03", rag.format_context(sources))
+        self.assertEqual(rag.cited_sources(sources, "Datum [2]"), [sources[1]])
+        history = hybrid.FollowUp("ABC-7788", ((doc_id, 1),))
+        self.assertTrue(hybrid.is_follow_up("Weitere Details?"))
+        for question in ("Was steht auf der Rückseite?", "Seite 2?", "What is on the back?"):
+            self.assertTrue(hybrid.is_follow_up(question))
+            result = rag.retrieve_sources(question, 1, follow_up=history)
+            self.assertEqual([s["page"] for s in result], [2, 1])
+
+    def test_neighbors_and_explicit_page_beyond_hits(self):
+        doc_id = self.index_pages(["Start", "ABC-7788", "Mitte", "Anhang", "Ende"])
+        sources = rag.retrieve_sources("ABC-7788", 1)
+        self.assertEqual([s["page"] for s in sources], [2, 1, 3])
+        history = hybrid.FollowUp("ABC-7788", ((doc_id, 2),))
+        result = rag.retrieve_sources("Seite 5?", 1, follow_up=history)
+        self.assertEqual(result[0]["text"], "Ende")
+        self.assertEqual(len(result), len({s["page"] for s in result}))
+
+    def test_extra_pages_cannot_displace_hits_or_exceed_budget(self):
+        self.index_pages(["ABC-7788", "z" * 100])
+        with patch.object(rag, "CONTEXT_CHARS", 50):
+            sources = rag.retrieve_sources("ABC-7788", 1)
+        self.assertEqual([s["page"] for s in sources], [1])
 
     def test_indexes_folder_and_finds_passage(self):
         root = Path(self.folder.name)

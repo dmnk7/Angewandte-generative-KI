@@ -17,11 +17,28 @@ _STOP_WORDS = frozenset("""
 _TERM = re.compile(r"[^\W_]+(?:[-./][^\W_]+|,\d+)*")
 _DIGITS = re.compile(r"\d")
 _LEXICAL_WEIGHT = 0.55
+_PAGE_REFERENCE = re.compile(
+    r"\b(?:(?:seite|page)\s*(?P<number>\d{1,5})|(?P<back>rückseite|rueckseite|back\s*side|the back)"
+    r"|(?P<front>vorderseite|front side)|(?P<next>nächste[nr]? seite|next page)"
+    r"|(?P<previous>vorherige[nr]? seite|previous page))\b", re.I,
+)
+
+
+def requested_page(question: str, current: int) -> int | None:
+    match = _PAGE_REFERENCE.search(question)
+    if not match:
+        return None
+    if match.group("number"):
+        return int(match.group("number"))
+    return {"front": 1, "back": 2, "next": current + 1, "previous": current - 1}[match.lastgroup]
+
+
 _FOLLOW_UP = re.compile(
     r"^(?:und|auch|außerdem|ausserdem|dann|wieviel|wann|warum|weshalb|wie (?:viel|hoch|lange|teuer)"
     r"|was (?:kostet|kosten|kostete|kosteten))\b"
     r"|\b(?:davon|dafür|damit|dazu|darin|darauf|darüber|dort|hierzu|diese[rsnm]?|deren|dessen|"
     r"er|ihn|ihm|sie|ihnen|das alles|insgesamt|zusammen|(?:hat|war|kostet|steht|ist) (?:das|es))\b"
+    r"|\b(?:mehr details|weitere details|mehr informationen|more details|weitere angaben)\b"
     r"|\bdas\s*[?.!]*$"
     r"|\b(?:der|die|den|dem|des|das) (?:rechnung|vertrag|dokument|bescheid|artikel|preis|"
     r"rechnungsnummer|rechnungsbetrag|gesamtbetrag|lieferdatum|zahlungsziel)\b",
@@ -35,6 +52,7 @@ _REFERENCE_WORDS = frozenset("""
     alles auch dann dazu dafür davon das dort insgesamt zusammen gekostet kostet kosten
     bezahlt zahlen betrag rechnungsbetrag gesamtbetrag preis summe hoch teuer wann nochmal
     diese dieser dieses diesen diesem darin dessen deren rechnung dokument datei
+    mehr weitere details informationen angaben more
 """.split())
 
 
@@ -49,7 +67,7 @@ def is_follow_up(question: str) -> bool:
     text = question.strip()
     if not text or _NEW_TOPIC.search(text):
         return False
-    return bool(_FOLLOW_UP.search(text) or re.fullmatch(
+    return bool(_PAGE_REFERENCE.search(text) or _FOLLOW_UP.search(text) or re.fullmatch(
         r"(?:preis|kosten|gesamtbetrag|summe|rechnungsbetrag|datum|lieferdatum|zahlungsziel|skonto)\s*[?.!]*",
         text, re.I,
     ))
@@ -108,7 +126,7 @@ class KeywordIndex:
     def _changes_topic(self, question: str, previous: FollowUp) -> bool:
         """Neue Namen, Kennungen oder Dokumenttitel haben Vorrang vor einem einleitenden „und“."""
         prior = {doc_id for doc_id, _ in previous.pages}
-        new = set(_terms(question)) - set(_terms(previous.previous_question)) - _REFERENCE_WORDS
+        new = set(_terms(_PAGE_REFERENCE.sub(" ", question))) - set(_terms(previous.previous_question)) - _REFERENCE_WORDS
         if not new:
             return False
         by_name = {key for key, terms in self.names.items() if new.intersection(terms)}
