@@ -26,7 +26,7 @@ interface DocumentsPanelProps {
   onApplyAll: () => void
   onUpload: (file: File) => void
   onToast: (title: string, description?: string) => void
-  allowUpload?: boolean
+  directUpload?: boolean
 }
 
 const ALL_FOLDERS = 'Alle'
@@ -46,7 +46,7 @@ export function DocumentsPanel({
   onApplyAll,
   onUpload,
   onToast,
-  allowUpload = true,
+  directUpload = false,
 }: DocumentsPanelProps) {
   const [query, setQuery] = useState('')
   const [folderFilter, setFolderFilter] = useState<string>(ALL_FOLDERS)
@@ -185,11 +185,9 @@ export function DocumentsPanel({
               )}
             </div>
 
-            {allowUpload ? (
-              <div className="shrink-0 border-t border-line p-2.5">
-                <UploadButton onUpload={onUpload} />
-              </div>
-            ) : null}
+            <div className="shrink-0 border-t border-line p-2.5">
+              <UploadButton onUpload={onUpload} direct={directUpload} />
+            </div>
           </>
         )
       ) : (
@@ -270,13 +268,14 @@ function DocumentRow({ document, onSelect }: { document: DocumentItem; onSelect:
   )
 }
 
-export function UploadButton({ onUpload }: { onUpload: (file: File) => void }) {
+export function UploadButton({ onUpload, direct }: { direct?: boolean; onUpload: (file: File) => void }) {
   return (
     <label className="flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-canvas text-[11.5px] text-ink-muted transition-colors hover:border-accent/40 hover:text-ink">
       <Upload size={12} />
-      Datei hinzufügen und indexieren
+      {direct ? 'Datei für den Chat hinzufügen' : 'Datei hinzufügen und indexieren'}
       <input
         type="file"
+        accept={direct ? '.pdf,.txt' : undefined}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]

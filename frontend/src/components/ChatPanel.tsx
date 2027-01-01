@@ -8,6 +8,7 @@ import { Composer } from './Composer'
 import type { ModelOption } from './Composer'
 
 interface ChatPanelProps {
+  attached: boolean
   demo: boolean
   messages: ChatMessage[]
   documents: DocumentItem[]
@@ -27,6 +28,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  attached,
   demo,
   messages,
   documents,
@@ -86,6 +88,7 @@ export function ChatPanel({
 
       <div className="mx-auto w-full max-w-3xl">
         <Composer
+          attached={attached}
           demo={demo}
           value={draft}
           indexFolder={indexFolder}

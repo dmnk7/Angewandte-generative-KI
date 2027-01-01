@@ -57,3 +57,25 @@ test('rejects interrupted and failed responses', async () => {
     await assert.rejects(readAnswer(new Response(line).body, () => {}))
   }
 })
+
+test('folder chat and separate uploads retain only their own turns', () => {
+  const turn = (attachmentId, content) => [
+    { role: 'user', content, attachmentId, status: 'done' },
+    { role: 'assistant', content: 'Antwort', sources: [], status: 'done' },
+  ]
+  const history = [...turn(undefined, 'Ordner'), ...turn('a', 'PDF'), ...turn('b', 'TXT')]
+  for (const [id, expected] of [[undefined, 'Ordner'], ['a', 'PDF'], ['b', 'TXT']]) {
+    assert.deepEqual(conversation(history, 'Weiter?', id).map(m => m.content), [expected, 'Antwort', 'Weiter?'])
+  }
+})
+
+test('upload limits accept whole values in range and reject corrupted preferences', async () => {
+  const { defaultLimits, fields, validLimits } = await import('../src/lib/uploadLimits.ts')
+  assert.equal(validLimits(defaultLimits), true)
+  for (const [key, , min, max] of fields) {
+    for (const n of [min, max]) assert.equal(validLimits({ ...defaultLimits, [key]: n }), true)
+    for (const n of [min - 1, max + 1, min + 0.1, null]) {
+      assert.equal(validLimits({ ...defaultLimits, [key]: n }), false)
+    }
+  }
+})

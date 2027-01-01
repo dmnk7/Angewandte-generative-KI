@@ -51,13 +51,13 @@ Der Browser merkt sich nur die Moduswahl. Bei einem früheren Live-Start unter *
 
 ### Live-Chat
 
-Ollama wird separat betrieben. Benötigt wird ein erreichbarer Server mit mindestens einem Chatmodell und einem Embedding-Modell, zum Beispiel `nomic-embed-text`:
+Ollama wird separat betrieben. Für einzelne Anhänge genügt ein Chatmodell. Für die Ordnerindexierung wird zusätzlich ein Embedding-Modell benötigt, zum Beispiel `nomic-embed-text`:
 
 ```bash
 ollama pull nomic-embed-text
 ```
 
-`bash startDevServer.sh` startet FastAPI und Vite. Alternativ in zwei Terminals starten.
+`bash startDevServer.sh` startet FastAPI und Vite. Das Skript nutzt Python 3.11–3.13 und legt bei einer inkompatiblen oder fehlenden `.venv` die separate Umgebung `.venv-rag` an. Alternativ in zwei Terminals starten.
 
 1. Im Projektverzeichnis eine Python-Umgebung anlegen und aktivieren. Dann `python -m pip install -r requirements.txt` und `python -m uvicorn backend.main:app --port 8000` ausführen.
 2. Im Ordner `frontend` wie oben Vite starten.
@@ -69,6 +69,32 @@ Im Live-Modus gilt dieselbe Oberfläche wie in der Demo: Ordnerwahl unten im Cha
 FastAPI liest die Umgebungsvariable `OLLAMA_BASE_URL` beim Start (Standard `http://localhost:11434`). Für entfernte Server muss zusätzlich **Nur lokale Verarbeitung** deaktiviert werden. Dabei kann der bisherige Verlauf mit der nächsten Frage übertragen werden. Die lokale Beschränkung prüft die Serveradresse und erkennbare Cloud-Modelle. Wie der Server Anfragen verarbeitet oder protokolliert, liegt beim Betreiber.
 
 Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index` und `/api/documents` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
+
+### Direktupload und Funktionstest
+
+1. Ollama separat starten. Im Projektverzeichnis `bash startDevServer.sh` ausführen und http://127.0.0.1:5173 öffnen.
+2. Unter **Einstellungen** den Demo-Modus ausschalten, speichern und ein Chatmodell mit Vision wählen. Kein Ordner muss indexiert sein.
+3. Über **Datei für den Chat hinzufügen** rechts die Datei `tests/manual/shape.pdf` hochladen. Auf **Anhang aktiv** warten und fragen „Welche Farbe und Form siehst du? Bitte mit Quelle [1].“ Erwartet wird ein roter Kreis. Die Quelle öffnet Seite 1.
+4. Über die Büroklammer `tests/manual/ticket.txt` hochladen. Auf den Wechsel des Dateinamens warten und fragen „Wie lautet der Buchungscode?“ Erwartet wird **RS-69317**. Die Rückfrage „Wann ist die Abfahrt?“ sollte **12. April, 09:30 Uhr** ergeben.
+5. Über die Auswahl oberhalb des Chats zu `shape.pdf` zurückwechseln. Nur das gewählte Dokument und die dazugehörigen Gesprächsrunden werden mit der Frage übermittelt. **Indexierte Ordner** wechselt zurück zur bestehenden Ordnersuche.
+6. **Neue Unterhaltung** entfernt alle Anhänge und den Verlauf. Ein bestehender Ordnerindex bleibt erhalten. Ohne Anhang und ohne indexierte Dateien fordert die Oberfläche zur Dokumentauswahl auf.
+
+Direkte Anhänge landen nicht im Ordnerindex. Sie bleiben bis zum Neuladen, Moduswechsel oder einer neuen Unterhaltung im Tab. FastAPI übergibt den Text der gewählten Datei sowie bei Vision-Modellen die PDF-Seitenbilder an den konfigurierten Ollama-Server. Bei externer Verarbeitung umfasst das auch den ausgewählten Anhang. Bei reinen Textmodellen werden nur verfügbare Texte und OCR-Ergebnisse verwendet.
+
+### Grenzen für Direktuploads
+
+Im Live-Modus unter **Einstellungen → Grenzen für Direktuploads** ändern und **Speichern** wählen. Die Werte bleiben im jeweiligen Browser gespeichert. **Standardwerte wiederherstellen** wird beim Speichern übernommen. Die Ordnerindexierung verwendet eigene Grenzen.
+
+| Einstellung | Standard | Einstellbereich |
+| --- | ---: | ---: |
+| Dateigröße | 20 MiB | 1–128 MiB |
+| PDF-Seiten | 16 | 1–128 |
+| Textzeichen | 24.000 | 1–500.000 |
+| Alle Seitenbilder zusammen, Base64 | 20 MB | 1–128 MB |
+| Lange Bildkante bei maximal 150 dpi | 1.800 px | 256–4.096 px |
+| Obergrenze für den angeforderten Kontext | 32.768 Token | 2.048–262.144 Token |
+
+Die Uploadgrenzen gelten für neue Dateien. Für eine andere Bildauflösung die Datei erneut hochladen. Die Kontextgrenze gilt ab der nächsten Frage zum Anhang. Der Server schätzt den erforderlichen Kontext aus Text, Verlauf und Seitenbildern und begrenzt die Anfrage auf den eingestellten Wert. Das tatsächliche Kontextfenster und der Tokenverbrauch hängen vom Modell und der Ollama-Konfiguration ab. Eine erfolgreiche Dateiübernahme garantiert keine vollständige Auswertung. Bei langen Dokumenten die Auflösung verringern, das Dokument teilen oder die Ordnersuche nutzen.
 
 ### Schnittstelle für AP 4
 

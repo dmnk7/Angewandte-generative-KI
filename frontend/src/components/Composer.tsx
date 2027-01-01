@@ -12,6 +12,7 @@ export interface ModelOption {
 }
 
 interface ComposerProps {
+  attached: boolean
   demo: boolean
   value: string
   indexFolder: string
@@ -28,6 +29,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  attached,
   demo,
   value,
   indexFolder,
@@ -155,19 +157,21 @@ export function Composer({
 
         <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-0.5">
           <div className="flex items-center gap-0.5">
-            {demo ? (
-              <>
-                <input ref={fileInputRef} type="file" onChange={handleFile} className="hidden" />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Datei hinzufügen und indexieren"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-raised hover:text-ink"
-                >
-                  <Paperclip size={14} />
-                </button>
-              </>
-            ) : null}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={demo ? undefined : '.pdf,.txt'}
+              onChange={handleFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title={demo ? 'Datei hinzufügen und indexieren' : 'Datei für den Chat hinzufügen'}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-raised hover:text-ink"
+            >
+              <Paperclip size={14} />
+            </button>
 
             <button
               type="button"
@@ -214,7 +218,9 @@ export function Composer({
       <p className="mt-2 text-center text-[11px] leading-relaxed text-ink-faint">
         {demo
           ? 'Demo-Modus · Beispieldokumente und simulierte Antworten'
-          : 'Live · Antworten aus den indexierten Ordnern. Der Verlauf wird beim Neuladen gelöscht.'}
+          : attached
+            ? 'Live · Nur der gewählte Anhang wird verwendet. Neue Unterhaltung entfernt alle Anhänge.'
+            : 'Live · Antworten aus den indexierten Ordnern. Der Verlauf wird beim Neuladen gelöscht.'}
       </p>
     </div>
   )

@@ -1,4 +1,4 @@
-import type { AssistantSettings, ChatMessage } from '../types'
+import type { AssistantSettings, Attachment, ChatMessage } from '../types'
 import { sleep } from '../lib/utils'
 import { chat } from './backend'
 import * as mock from './mock'
@@ -9,8 +9,9 @@ export async function askAssistant(
   history: ChatMessage[],
   signal: AbortSignal,
   update: (text: string) => void,
+  attachment?: Attachment,
 ) {
-  if (!settings.demo) return chat(question, settings, history, signal, update)
+  if (!settings.demo) return chat(question, settings, history, signal, update, attachment)
 
   const result = await mock.askAssistant(question, settings)
   const words = result.text.split(/(?<=\s)/)

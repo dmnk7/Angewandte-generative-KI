@@ -1,4 +1,4 @@
-import type { AskResult, AssistantSettings, ChatMessage, DocumentItem } from '../types'
+import type { AskResult, AssistantSettings, Attachment, ChatMessage, DocumentItem } from '../types'
 import type { ModelOption } from '../components/Composer'
 
 async function request(path: string, init: RequestInit) {
@@ -48,10 +48,11 @@ export async function indexFolders(
   return response.json()
 }
 
-export function conversation(history: ChatMessage[], question: string) {
+export function conversation(history: ChatMessage[], question: string, attachmentId?: string) {
   const messages = []
   for (const [index, reply] of history.entries()) {
     const prompt = history[index - 1]
+    if (prompt?.attachmentId !== attachmentId) continue
     if (reply.role === 'assistant' && reply.status === 'done' && prompt?.role === 'user') {
       // Nur Verweise übertragen. Den aktuellen Text lädt das Backend aus dem lokalen Index.
       const sources = reply.sources.map(({ docId, page }) => ({ docId, page }))
@@ -107,14 +108,37 @@ export async function chat(
   history: ChatMessage[],
   signal: AbortSignal,
   update: (text: string) => void,
+  attachment?: Attachment,
 ) {
   const { model, temperature, localOnly } = settings
   const response = await request('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, temperature, localOnly, messages: conversation(history, question) }),
+    body: JSON.stringify({
+      model,
+      temperature,
+      localOnly,
+      attachment,
+      contextTokens: attachment ? settings.limits.contextTokens : undefined,
+      messages: conversation(history, question, attachment?.id),
+    }),
     signal,
   })
   if (!response.body) throw new Error('Keine Antwort von FastAPI.')
   return readAnswer(response.body, update)
+}
+
+export async function uploadDocument(
+  file: File,
+  signal: AbortSignal,
+  limits: AssistantSettings['limits'],
+): Promise<Attachment> {
+  const body = new FormData()
+  body.append('file', file)
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(limits)) {
+    if (key !== 'contextTokens') query.set(key, String(value))
+  }
+  const response = await request('/api/documents?' + query, { method: 'POST', body, signal })
+  return response.json()
 }

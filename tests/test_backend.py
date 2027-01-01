@@ -188,3 +188,78 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         self.payload["messages"] = [{"role": "system", "content": "test"}]
         self.assertEqual((await self.api.post("/api/chat", json=self.payload)).status_code, 422)
         self.assertFalse(self.calls)
+
+    async def test_direct_upload_is_temporary_and_uses_page_citations(self):
+        response = await self.api.post("/api/documents", files={"file": ("Code.txt", "Code: 157")})
+        self.assertEqual(response.status_code, 200)
+        doc = response.json()
+        self.assertEqual(doc["pages"], ["Code: 157"])
+        self.assertEqual((await self.api.get("/api/documents")).json()["documents"], [])
+        self.payload["attachment"] = doc
+        self.output = [{"message": {"content": "157 [1]"}, "done": True}]
+        with patch.object(rag, "retrieve_sources", side_effect=AssertionError("unexpected retrieval")):
+            done = (await self.chat())[-1]
+        self.assertEqual(done["sources"][0]["docId"], doc["id"])
+        self.assertEqual(done["sources"][0]["page"], 1)
+        message = json.loads(self.calls[-1].content)["messages"][-1]
+        self.assertIn("Code: 157", message["content"])
+        self.assertNotIn("images", message)
+
+    async def test_direct_pdf_vision_and_text_fallback(self):
+        import base64
+        import io
+        from PIL import Image
+
+        file = io.BytesIO()
+        Image.new("RGB", (200, 200), "blue").save(file, format="PDF")
+        response = await self.api.post("/api/documents", files={"file": ("Scan.pdf", file.getvalue())})
+        self.assertEqual(response.status_code, 200)
+        doc = response.json()
+        self.assertTrue(base64.b64decode(doc["images"][0]).startswith(b"\x89PNG"))
+        self.payload["attachment"] = doc
+        self.tags[0]["capabilities"] = ["completion", "vision"]
+        self.assertEqual((await self.chat())[-1]["type"], "done")
+        messages = json.loads(self.calls[-1].content)["messages"]
+        self.assertEqual(messages[-1]["images"], doc["images"])
+        self.assertFalse(any("images" in m for m in messages[:-1]))
+        self.tags[0]["capabilities"] = ["completion"]
+        doc["pages"] = [""]
+        self.assertEqual((await self.chat())[0]["type"], "error")
+        doc["pages"] = ["Text"]
+        self.assertEqual((await self.chat())[-1]["type"], "done")
+        self.assertNotIn("images", json.loads(self.calls[-1].content)["messages"][-1])
+
+    async def test_invalid_uploads(self):
+        for name, body, status in [("bad.pdf", b"broken", 422), ("other.zip", b"zip", 415),
+                                   ("large.txt", b"a" * 24001, 413), ("empty.txt", b"", 422)]:
+            response = await self.api.post("/api/documents", files={"file": (name, body)})
+            self.assertEqual(response.status_code, status)
+
+    async def test_configurable_upload_limits(self):
+        async def send(params, filename="test.txt", content=b"a" * 25000):
+            return await self.api.post("/api/documents", params=params, files={"file": (filename, content)})
+
+        self.assertEqual((await send({"chars": 25000})).status_code, 200)
+        self.assertEqual((await send({"chars": 24999})).status_code, 413)
+        self.assertEqual((await send({"fileMiB": 1}, content=b"a" * 1048577)).status_code, 413)
+        self.assertEqual((await send({"pages": 0})).status_code, 422)
+        self.assertEqual((await send({"pixels": 99999})).status_code, 422)
+
+        import io
+        import base64
+        from PIL import Image
+        page = Image.effect_noise((800, 800), 100).convert("RGB")
+        file = io.BytesIO()
+        page.save(file, format="PDF", save_all=True, append_images=[page])
+        pdf = file.getvalue()
+        with patch("backend.pdf_text.Vision", None):
+            self.assertEqual((await send({"pages": 1}, "two.pdf", pdf)).status_code, 413)
+            self.assertEqual((await send({"imageMB": 1}, "two.pdf", pdf)).status_code, 413)
+            doc = (await send({"pixels": 512}, "two.pdf", pdf)).json()
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(doc["images"][0]))).size, (512, 512))
+        self.tags[0]["capabilities"] = ["completion", "vision"]
+        self.payload.update(attachment=doc, contextTokens=4096)
+        self.assertEqual((await self.chat())[-1]["type"], "done")
+        self.assertEqual(json.loads(self.calls[-1].content)["options"]["num_ctx"], 4096)
+        self.payload["contextTokens"] = 0
+        self.assertEqual((await self.api.post("/api/chat", json=self.payload)).status_code, 422)

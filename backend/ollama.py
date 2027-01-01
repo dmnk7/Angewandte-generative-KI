@@ -45,7 +45,7 @@ async def models(client: httpx.AsyncClient, local_only: bool, selected=None):
                     continue
         if capabilities and "completion" not in capabilities:
             continue
-        yield entry
+        yield {**entry, "capabilities": capabilities or []}
 
 
 PREFERRED_EMBEDDINGS = (

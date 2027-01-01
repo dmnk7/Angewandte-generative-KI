@@ -1,0 +1,120 @@
+"""Ephemeral attachments. Extract once, return to the tab, never write to the folder index."""
+import base64
+import io
+import struct
+from uuid import uuid4
+
+import pypdfium2 as pdfium
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from pydantic import BaseModel, Field, model_validator
+
+from . import pdf_text
+
+router = APIRouter()
+# Validation ceilings for client-controlled settings, independent of model capacity.
+MAX_PAGES = 128
+MAX_CHARS = 500_000
+MAX_IMAGE_MB = 128
+
+
+class UploadLimits(BaseModel):
+    fileMiB: int = Field(20, ge=1, le=128)
+    pages: int = Field(16, ge=1, le=MAX_PAGES)
+    chars: int = Field(24000, ge=1, le=MAX_CHARS)
+    imageMB: int = Field(20, ge=1, le=MAX_IMAGE_MB)
+    pixels: int = Field(1800, ge=256, le=4096)
+
+
+class Attachment(BaseModel):
+    id: str = Field(pattern=r"^upload-[a-f0-9]{32}$")
+    name: str = Field(min_length=1, max_length=512)
+    pages: list[str] = Field(min_length=1, max_length=MAX_PAGES)
+    images: list[str] = Field(default_factory=list, max_length=MAX_PAGES)
+
+    @model_validator(mode="after")
+    def validate_content(self):
+        if sum(map(len, self.pages)) > MAX_CHARS or sum(map(len, self.images)) > MAX_IMAGE_MB * 1_000_000:
+            raise ValueError("Anhang zu groß.")
+        if self.images and len(self.images) != len(self.pages):
+            raise ValueError("Unvollständige Seitenbilder.")
+        if not self.images and not any(text.strip() for text in self.pages):
+            raise ValueError("Kein Inhalt.")
+        return self
+
+    def image_tokens(self):
+        # Approximate vision cost using 32px tiles. Read only the PNG header.
+        total = 0
+        for image in self.images:
+            header = base64.b64decode(image[:32], validate=True)
+            if len(header) != 24 or not header.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Invalid image header")
+            width, height = struct.unpack(">II", header[16:24])
+            total += ((width + 31) // 32) * ((height + 31) // 32)
+        return total
+
+    def sources(self):
+        return [
+            dict(marker=i, docId=self.id, page=i, name=self.name, locator=f"S. {i}",
+                 text=text or "(Seitenbild)", snippet=text[:320] or "Seitenbild", score=1.0)
+            for i, text in enumerate(self.pages, 1)
+        ]
+
+
+def _pdf(data: bytes, limits: UploadLimits):
+    pages, images = [], []
+    total = 0
+    with pdf_text._pdfium_lock:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            if len(pdf) > limits.pages:
+                raise HTTPException(413, f"Maximal {limits.pages} Seiten pro Anhang. Bitte PDF teilen oder Ordner indexieren.")
+            pdf.init_forms()
+            for index in range(len(pdf)):
+                page = pdf[index]
+                try:
+                    try:
+                        record = pdf_text._read_page(page, index + 1)
+                        text = "\n\n".join(record["paragraphs"])
+                    except RuntimeError:
+                        # Optional OS OCR can be unavailable even when Vision imports.
+                        # Retain embedded text and the page image for multimodal models.
+                        text = page.get_textpage().get_text_bounded()
+                    pages.append(text.strip())
+                    scale = min(150 / 72, limits.pixels / max(*page.get_size(), 1))
+                    buffer = io.BytesIO()
+                    page.render(scale=scale, may_draw_forms=True).to_pil().save(buffer, "PNG")
+                    image = base64.b64encode(buffer.getvalue()).decode("ascii")
+                    total += len(image)
+                    if total > limits.imageMB * 1_000_000:
+                        raise HTTPException(413, f"Seitenbilder größer als {limits.imageMB} MB. Bitte PDF teilen oder Ordner indexieren.")
+                    images.append(image)
+                finally:
+                    page.close()
+        finally:
+            pdf.close()
+    return pages, images
+
+
+@router.post("/api/documents")
+def upload(file: UploadFile, limits: UploadLimits = Depends()):
+    name = file.filename or ""
+    max_bytes = limits.fileMiB * 1024 * 1024
+    data = file.file.read(max_bytes + 1)
+    if not data or not name or len(name) > 512:
+        raise HTTPException(422, "Leere Datei oder ungültiger Dateiname.")
+    if len(data) > max_bytes:
+        raise HTTPException(413, f"Maximal {limits.fileMiB} MiB pro Anhang.")
+    if name.lower().endswith(".pdf"):
+        try:
+            pages, images = _pdf(data, limits)
+        except (pdfium.PdfiumError, RuntimeError, ValueError, OSError) as exc:
+            raise HTTPException(422, "PDF beschädigt oder passwortgeschützt.") from exc
+    elif name.lower().endswith(".txt"):
+        pages, images = [data.decode("utf-8-sig", errors="replace").strip()], []
+    else:
+        raise HTTPException(415, "Bitte eine PDF- oder TXT-Datei auswählen.")
+    if not pages or not (any(pages) or images):
+        raise HTTPException(422, "Die Datei enthält keinen lesbaren Inhalt.")
+    if sum(map(len, pages)) > limits.chars:
+        raise HTTPException(413, f"Maximal {limits.chars} Zeichen pro Anhang. Bitte Datei teilen oder Ordner indexieren.")
+    return Attachment(id="upload-" + uuid4().hex, name=name, pages=pages, images=images)

@@ -1,11 +1,18 @@
 export type DocKind = 'PDF' | 'DOCX' | 'XLSX' | 'MD' | 'CSV' | 'EML' | 'TXT'
 
-export type IndexStatus = 'indexed' | 'indexing' | 'excluded' | 'failed'
+export type IndexStatus = 'attached' | 'indexed' | 'indexing' | 'excluded' | 'failed'
 
 export interface DocumentPage {
   number: number
   heading?: string
   paragraphs: string[]
+}
+
+export interface Attachment {
+  id: string
+  name: string
+  pages: string[]
+  images: string[]
 }
 
 export interface DocumentItem {
@@ -39,6 +46,7 @@ export type MessageRole = 'user' | 'assistant' | 'system'
 export type MessageStatus = 'pending' | 'streaming' | 'done'
 
 export interface ChatMessage {
+  attachmentId?: string
   id: string
   role: MessageRole
   content: string
@@ -63,6 +71,7 @@ export interface SortSuggestion {
 }
 
 export interface AssistantSettings {
+  limits: import('./lib/uploadLimits').UploadLimits
   demo: boolean
   model: string
   indexFolder: string

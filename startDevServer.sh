@@ -32,14 +32,22 @@ if [[ "${1:-}" == "--demo" ]]; then
   exec npm run dev
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "Fehler: python3 ist nicht installiert." >&2
-  exit 1
+# Chroma benötigt ein passendes ONNX-Runtime-Paket. Bestehende venv behalten.
+if [[ ! -x "$VENV/bin/python" ]] || ! "$VENV/bin/python" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 13))'; then
+  VENV="$ROOT/.venv-rag"
 fi
 
-if [[ ! -d "$VENV" ]]; then
-  echo "Lege virtuelle Umgebung an: $VENV"
-  python3 -m venv "$VENV"
+if [[ ! -x "$VENV/bin/python" ]]; then
+  for candidate in python3.13 python3.12 python3.11 python3; do
+    if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 13))'; then
+      "$candidate" -m venv "$VENV"
+      break
+    fi
+  done
+fi
+if [[ ! -x "$VENV/bin/python" ]]; then
+  echo "Fehler: Bitte Python 3.11 bis 3.13 für die RAG-Abhängigkeiten installieren." >&2
+  exit 1
 fi
 
 # shellcheck source=/dev/null

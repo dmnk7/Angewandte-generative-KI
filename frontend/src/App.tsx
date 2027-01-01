@@ -10,13 +10,22 @@ import { StructureView } from './components/StructureView'
 import { ToastProvider, useToast } from './components/ui/ToastProvider'
 import { applySuggestion, dismissSuggestion, indexDocument, reindexAll, requestSortSuggestions } from './api/mock'
 import { askAssistant } from './api/assistant'
-import { getIndexStatus, indexFolders, listDocuments, listModels } from './api/backend'
+import { getIndexStatus, indexFolders, listDocuments, listModels, uploadDocument } from './api/backend'
 import type { ModelOption } from './components/Composer'
 import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
+import { defaultLimits, limitsKey, readLimits } from './lib/uploadLimits'
 import { pickDirectory } from './lib/pickDirectory'
 import { createId, sleep } from './lib/utils'
-import type { AssistantSettings, ChatMessage, DocumentItem, SortSuggestion, SourceRef, ViewerTarget } from './types'
+import type {
+  AssistantSettings,
+  Attachment,
+  ChatMessage,
+  DocumentItem,
+  SortSuggestion,
+  SourceRef,
+  ViewerTarget,
+} from './types'
 
 function readStoredFolders(): { indexFolder: string; extraIndexFolders: string[] } {
   try {
@@ -40,6 +49,7 @@ function storeFolders(indexFolder: string, extraIndexFolders: string[]) {
 
 const DEFAULT_SETTINGS: AssistantSettings = {
   demo: true,
+  limits: defaultLimits,
   model: MODEL_OPTIONS[0].id,
   indexFolder: '~/Dokumente',
   extraIndexFolders: [],
@@ -78,16 +88,31 @@ function createSystemMessage(content: string, action?: ChatMessage['action']): C
 function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boolean) => void }) {
   const { pushToast } = useToast()
 
-  const [documents, setDocuments] = useState<DocumentItem[]>(demo ? DOCUMENTS : [])
+  const [indexed, setIndexed] = useState<DocumentItem[]>(demo ? DOCUMENTS : [])
+  const [uploads, setUploads] = useState<{ item: DocumentItem; data: Attachment }[]>([])
+  const [activeUpload, setActiveUpload] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const uploadRequest = useRef<AbortController | null>(null)
+  const urls = useRef(new Set<string>())
+  const attachment = uploads.find(({ item }) => item.id === activeUpload)?.data
+  const documents = useMemo(() => [...uploads.map(({ item }) => item), ...indexed], [uploads, indexed])
+
+  function clearUploads() {
+    uploadRequest.current?.abort()
+    for (const url of urls.current) URL.revokeObjectURL(url)
+    urls.current.clear()
+  }
+  useEffect(() => clearUploads, [])
   const [suggestions, setSuggestions] = useState<SortSuggestion[]>([])
   const [messages, setMessages] = useState<ChatMessage[]>(demo ? createStarterMessages : [])
-  const [settings, setSettings] = useState<AssistantSettings>({
+  const [settings, setSettings] = useState<AssistantSettings>(() => ({
     ...DEFAULT_SETTINGS,
+    limits: readLimits(),
     demo,
     model: demo ? DEFAULT_SETTINGS.model : '',
     indexFolder: demo ? DEFAULT_SETTINGS.indexFolder : readStoredFolders().indexFolder,
     extraIndexFolders: demo ? [] : readStoredFolders().extraIndexFolders,
-  })
+  }))
   const [models, setModels] = useState<ModelOption[]>(demo ? MODEL_OPTIONS : [])
   const [modelStatus, setModelStatus] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -125,7 +150,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     Promise.all([getIndexStatus(controller.signal), listDocuments(controller.signal)])
       .then(([status, items]) => {
         if (controller.signal.aborted) return
-        setDocuments(items)
+        setIndexed(items)
         if (status.folders.length > 0) {
           setSettings((current) => ({
             ...current,
@@ -159,13 +184,13 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   const chunkCount = useMemo(() => documents.reduce((total, document) => total + document.chunks, 0), [documents])
 
   async function handleAsk(question: string) {
-    if (isAsking || isIndexing || !models.length) {
+    if (isAsking || isIndexing || uploading || !models.length) {
       return
     }
-    if (!demo && documents.every((document) => document.status !== 'indexed')) {
+    if (!demo && !attachment && indexed.every((document) => document.status !== 'indexed')) {
       pushToast({
         title: 'Kein Ordner indexiert',
-        description: 'Wähle zuerst einen Ordner, damit die Dokumente durchsucht werden können.',
+        description: 'Wähle einen Ordner oder füge eine Datei für den Chat hinzu.',
         tone: 'warn',
       })
       return
@@ -181,6 +206,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
       {
         id: createId('msg'),
         role: 'user',
+        attachmentId: attachment?.id,
         content: question,
         createdAt: now,
         sources: [],
@@ -198,13 +224,20 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     setIsAsking(true)
 
     try {
-      const result = await askAssistant(question, settings, messages, controller.signal, (partial) => {
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === placeholderId ? { ...message, content: partial, status: 'streaming' } : message,
-          ),
-        )
-      })
+      const result = await askAssistant(
+        question,
+        settings,
+        messages,
+        controller.signal,
+        (partial) => {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === placeholderId ? { ...message, content: partial, status: 'streaming' } : message,
+            ),
+          )
+        },
+        attachment,
+      )
 
       setMessages((current) =>
         current.map((message) =>
@@ -292,7 +325,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     await applySuggestion(suggestion)
 
     const moved = documents.find((document) => document.id === suggestion.docId)
-    setDocuments((current) =>
+    setIndexed((current) =>
       current.map((document) =>
         document.id === suggestion.docId
           ? { ...document, folder: suggestion.targetFolder, name: suggestion.targetName ?? document.name }
@@ -331,7 +364,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     setBusySuggestionId('all')
     await sleep(650)
 
-    setDocuments((current) =>
+    setIndexed((current) =>
       current.map((document) => {
         const match = queue.find((entry) => entry.docId === document.id)
         return match ? { ...document, folder: match.targetFolder, name: match.targetName ?? document.name } : document
@@ -349,17 +382,63 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
 
   async function handleUpload(file: File) {
     if (!demo) {
-      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
+      if (isAsking || uploading || isIndexing) {
+        pushToast({ title: 'Bitte den laufenden Vorgang abwarten.' })
+        return
+      }
+      const controller = new AbortController()
+      uploadRequest.current = controller
+      setUploading(true)
+      try {
+        if (file.size > settings.limits.fileMiB * 1024 * 1024) {
+          throw new Error(`Maximal ${settings.limits.fileMiB} MiB pro Anhang.`)
+        }
+        const data = await uploadDocument(file, controller.signal, settings.limits)
+        if (controller.signal.aborted) return
+        const pdf = /\.pdf$/i.test(data.name)
+        const fileUrl = URL.createObjectURL(file)
+        urls.current.add(fileUrl)
+        const item: DocumentItem = {
+          id: data.id,
+          name: data.name,
+          kind: pdf ? 'PDF' : 'TXT',
+          folder: 'Anhänge',
+          modified: new Date(file.lastModified).toISOString(),
+          sizeKb: Math.ceil(file.size / 1024),
+          pageCount: data.pages.length,
+          chunks: 0,
+          status: 'attached',
+          tags: [],
+          fileUrl,
+          excerpt: data.pages.join(' ').slice(0, 250),
+          pageText: data.pages.map((text, i) => ({ number: i + 1, paragraphs: text.split(/\n+/).filter(Boolean) })),
+        }
+        setUploads((current) => [{ item, data }, ...current])
+        setActiveUpload(item.id)
+        setActiveTab('files')
+        setViewerTarget(null)
+        pushToast({ title: 'Anhang für den Chat ausgewählt', description: item.name, tone: 'success' })
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          pushToast({
+            title: 'Datei nicht geladen',
+            description: error instanceof Error ? error.message : 'Upload fehlgeschlagen',
+            tone: 'warn',
+          })
+        }
+      } finally {
+        if (!controller.signal.aborted) setUploading(false)
+      }
       return
     }
     const created = await indexDocument(file)
-    setDocuments((current) => [created, ...current])
+    setIndexed((current) => [created, ...current])
     setActiveTab('files')
     setViewerTarget(null)
     pushToast({ title: 'Datei aufgenommen', description: `${file.name} wird indexiert.` })
 
     window.setTimeout(() => {
-      setDocuments((current) =>
+      setIndexed((current) =>
         current.map((document) => (document.id === created.id ? { ...document, status: 'indexed' } : document)),
       )
       pushToast({
@@ -370,7 +449,10 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     }, 2600)
   }
 
+  const foldersChanged = useRef(false)
+
   function applyIndexFolders(indexFolder: string, extraIndexFolders: string[]) {
+    foldersChanged.current = true
     // Nach dem nativen Ordnerdialog zeichnet React sonst oft erst beim nächsten Klick.
     flushSync(() => {
       setSettings((current) => ({ ...current, indexFolder, extraIndexFolders }))
@@ -396,7 +478,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     try {
       const result = await indexFolders(folders, chunkSize, localOnly)
       const items = await listDocuments(new AbortController().signal)
-      setDocuments(items)
+      setIndexed(items)
       setSettings((current) => ({
         ...current,
         indexFolder: result.folders[0] ?? current.indexFolder,
@@ -406,9 +488,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
       setModelStatus(`${result.documents} Dokumente indexiert`)
       setMessages((current) => [
         ...current,
-        createSystemMessage(
-          `Index neu aufgebaut: ${result.documents} Dokumente, ${result.chunks} Abschnitte`,
-        ),
+        createSystemMessage(`Index neu aufgebaut: ${result.documents} Dokumente, ${result.chunks} Abschnitte`),
       ])
       pushToast({
         title: 'Index neu aufgebaut',
@@ -455,6 +535,11 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
 
   function handleNewConversation() {
     pending.current?.abort()
+    clearUploads()
+    setUploads([])
+    setActiveUpload('')
+    setUploading(false)
+    if (viewerTarget?.docId.startsWith('upload-')) setViewerTarget(null)
     setIsAsking(false)
     setMessages([])
     setActiveSourceMarker(null)
@@ -535,8 +620,30 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           <div className="flex min-w-0 flex-1 flex-col">
             {!demo && (
               <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-xs text-ink-muted">
+                {uploads.length > 0 && (
+                  <select
+                    className="max-w-[45%] truncate bg-surface"
+                    aria-label="Dokument für den Chat"
+                    disabled={uploading || isAsking}
+                    value={activeUpload}
+                    onChange={(event) => setActiveUpload(event.target.value)}
+                  >
+                    <option value="">Indexierte Ordner</option>
+                    {uploads.map(({ item }) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <span role="status">
-                  {isIndexing ? 'Dokumente werden gelesen und vektorisiert …' : modelStatus || 'Ollama · RAG bereit'}
+                  {uploading
+                    ? 'Datei wird gelesen …'
+                    : isIndexing
+                      ? 'Dokumente werden gelesen und vektorisiert …'
+                      : attachment && models.length
+                        ? 'Anhang aktiv'
+                        : modelStatus || 'Ollama · RAG bereit'}
                 </span>
                 <button className="text-accent" onClick={() => setRefresh(refresh + 1)}>
                   Modelle aktualisieren
@@ -545,9 +652,10 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
             )}
             <ChatPanel
               demo={demo}
+              attached={Boolean(attachment)}
               messages={messages}
               documents={documents}
-              isAsking={isAsking || isIndexing}
+              isAsking={isAsking || isIndexing || uploading}
               indexFolder={indexLabel}
               indexTitle={indexTitle}
               model={models.length ? settings.model : ''}
@@ -578,7 +686,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
               viewer={viewerTarget}
               busySuggestionId={busySuggestionId}
               isSorting={isSorting}
-              allowUpload={demo}
+              directUpload={!demo}
               onTabChange={setActiveTab}
               onOpenDocument={(target) => {
                 setActiveTab('files')
@@ -607,6 +715,10 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
             changeMode(next.demo)
             return
           }
+          const limitsChanged = next.limits !== settings.limits
+          if (limitsChanged) localStorage.setItem(limitsKey, JSON.stringify(next.limits))
+          const reindex = !limitsChanged || foldersChanged.current || next.chunkSize !== settings.chunkSize
+          foldersChanged.current = false
           flushSync(() => setSettings(next))
           setSettingsOpen(false)
           pushToast({ title: 'Einstellungen gespeichert', tone: 'success' })
@@ -618,7 +730,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
           const folders = [next.indexFolder, ...(next.extraIndexFolders ?? [])].filter(
             (folder) => folder && folder !== 'Ordner wählen',
           )
-          if (folders.length > 0) {
+          if (reindex && folders.length > 0) {
             void runLiveIndex(folders, next.chunkSize, next.localOnly)
           }
         }}

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Check, ChevronDown, Copy, FolderOpen, Mail, Pencil, Plus, ShieldCheck, X } from 'lucide-react'
 import type { AssistantSettings } from '../types'
 import type { ModelOption } from './Composer'
+import { defaultLimits, fields, validLimits } from '../lib/uploadLimits'
 import { pickDirectory } from '../lib/pickDirectory'
 import { cn } from '../lib/utils'
 import { Button } from './ui/Button'
@@ -245,6 +246,41 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
                 />
               </section>
 
+              {!draft.demo && (
+                <details className="rounded-xl border border-line bg-canvas p-3 text-xs text-ink">
+                  <summary className="cursor-pointer font-medium">Grenzen für Direktuploads</summary>
+                  <p className="mt-2 text-ink-muted">
+                    Maximalwerte je Datei. Änderungen gelten ab dem nächsten Upload, die Kontextgrenze ab der nächsten Frage zum Anhang.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    {fields.map(([key, label, min, max]) => (
+                      <label key={key} className="flex flex-col gap-1">
+                        {label}
+                        <input type="number" min={min} max={max} required step={1}
+                          aria-label={label}
+                          className="h-8 w-full rounded-md border border-line bg-surface px-2 invalid:border-danger"
+                          value={draft.limits[key] || ''}
+                          onChange={(event) => setDraft({ ...draft, limits: {
+                            ...draft.limits, [key]: Number(event.target.value),
+                          } })} />
+                        <span className="text-[10px] text-ink-muted">{min} – {max}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {!validLimits(draft.limits) ? (
+                    <p role="alert" className="mt-2 text-danger">Bitte ganze Zahlen im angegebenen Bereich eingeben.</p>
+                  ) : draft.limits.pages * draft.limits.pixels ** 2 / (1024 * Math.SQRT2) + draft.limits.chars / 3 + 4096 > draft.limits.contextTokens && (
+                    <p className="mt-2 text-warn">
+                      Bei voller Auslastung können A4-Seiten und Text den Kontext überschreiten.
+                      Schätzung für Vision-Modelle. Bei Bedarf Auflösung oder Seitenzahl reduzieren.
+                    </p>
+                  )}
+                  <button type="button" className="mt-3 text-accent" onClick={() => setDraft({ ...draft, limits: defaultLimits })}>
+                    Standardwerte wiederherstellen
+                  </button>
+                </details>
+              )}
+
               {draft.demo && (
                 <section className="rounded-xl border border-line bg-canvas p-3">
                   <div className="flex items-start gap-3">
@@ -378,7 +414,7 @@ export function SettingsDialog({ models, open, settings, onClose, onIndexFolderC
             <Button size="sm" variant="ghost" onClick={onClose}>
               Abbrechen
             </Button>
-            <Button size="sm" variant="primary" onClick={() => onSave(draft)}>
+            <Button size="sm" variant="primary" disabled={!draft.demo && !validLimits(draft.limits)} onClick={() => onSave(draft)}>
               Speichern
             </Button>
           </div>
