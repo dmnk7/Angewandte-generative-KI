@@ -1,25 +1,32 @@
-# GUI-Prototyp
+# Frontend des Lokalassistenten
 
-Klickbarer Prototyp der Oberfläche für den lokalen KI-Assistenten (AP 2).
+React, TypeScript und Vite bilden die Oberfläche für Demo und Live-Betrieb.
 Der Demo-Modus läuft eigenständig. Für den Live-Chat siehe [Projektanleitung](../README.md#installation-und-erster-start).
 
-## Starten
+## Demo starten
 
-Voraussetzung: Node.js >= 22.13 mit npm
+Alle Befehle in dieser Datei im Verzeichnis `frontend/` ausführen. Voraussetzung ist Node.js ab 22.13 mit npm. Unter Windows PowerShell bei Bedarf `npm.cmd` verwenden.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Danach http://127.0.0.1:5173 öffnen.
+Danach http://127.0.0.1:5173 öffnen. Die Moduswahl bleibt im Browser gespeichert. Für den Betrieb ohne Backend unter **Einstellungen** den Demo-Modus aktivieren und speichern.
 
 Weitere Befehle:
 
 ```bash
+npm test          # Tests ohne laufendes Backend
 npm run build     # Typprüfung und Produktionsbuild nach dist/
 npm run preview   # gebauten Build lokal ansehen
 ```
+
+## Live-Betrieb
+
+FastAPI und Vite müssen gleichzeitig laufen. Für Einrichtung, Erststart und spätere [Neustarts](../README.md#neustart-und-updates) aus dem Projektordner der [Installationsanleitung](../README.md#installation-und-erster-start) folgen. Unter **Einstellungen** den Demo-Modus ausschalten und speichern.
+
+Der Vite-Entwicklungsserver leitet Anfragen unter `/api/models`, `/api/chat`, `/api/index`, `/api/documents` und `/api/mail` an FastAPI auf Port 8000 weiter. Der native Ordnerdialog unter `/api/pick-folder` läuft in Vite. Für Live-Tests `npm run dev` verwenden. `npm run preview` dient der Vorschau des gebauten Frontends.
 
 ## Bedienung im Demo-Modus
 
@@ -56,7 +63,7 @@ in `:root` zu tauschen sind.
 
 Die Moduswahl in `src/api/assistant.ts` verbindet die Oberfläche mit `mock.ts` oder `backend.ts`.
 Beide liefern während der Generierung den bisherigen Antworttext und zum Abschluss ein `AskResult`.
-Im Live-Modus kommen Dateiliste, Indexierung und Quellen aus FastAPI. Sortierung und Datei-Upload bleiben der Demo vorbehalten.
+Im Live-Modus verarbeitet FastAPI die Dateiliste, Ordnerindexierung, Direktuploads und Quellen. [Direkt angehängte Dateien](../README.md#direktupload-und-funktionstest) bleiben im aktuellen Chat. Die optionale [E-Mail-Verarbeitung](../README.md#e-mail-verarbeitung) unterstützt lokale Weiterleitungen und den Abruf per IMAP oder POP3. Die simulierten Sortiervorschläge gehören zur Demo.
 
 Wichtig für die Quellenanzeige: Jede Quelle braucht `docId`, `page` und
 `snippet`. Der Viewer sucht den Absatz, der den Snippet-Anfang enthält, und
@@ -66,7 +73,9 @@ markiert ihn.
 
 ```
 src/
-  api/assistant.ts     Datenschicht, einzige Stelle mit Mock-Logik
+  api/assistant.ts     Auswahl zwischen Demo- und Live-Chat
+  api/backend.ts       FastAPI-Aufrufe und Antwortstream
+  api/mail.ts          Mail-Einstellungen, Kontotest und Status
   mock/data.ts         Beispieldokumente mit Seitentext, Vorschläge, Antworten
   lib/commands.ts      Slash-Befehle
   types.ts             gemeinsame Typen

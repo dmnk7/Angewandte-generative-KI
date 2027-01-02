@@ -2,19 +2,27 @@
 
 ## Kurzbeschreibung
 
-Wir entwickeln einen lokalen KI-Assistenten für die persönliche Dokumentenverwaltung. Das System durchsucht lokale Dateien per Chat, beantwortet Fragen direkt mit Angabe der jeweiligen Quelle und organisiert neue sowie bestehende Dokumente automatisch. Da die Kernfunktionen lokal laufen, bleiben sensible Daten auf dem eigenen Rechner.
+Der Lokalassistent beantwortet Fragen zu Dokumenten mit Quellenangaben. Du kannst einzelne Dateien hochladen, Ordner durchsuchen oder E-Mails importieren. Die Standardkonfiguration verwendet lokale Dienste. Externe E-Mail-Konten und entfernte Ollama-Server sind optional.
 
 ## Installation und erster Start
 
-Lade das Repository herunter, entpacke gegebenenfalls das ZIP und öffne ein Terminal im Ordner mit dieser README. Du kannst dich vom [Installationsassistenten](#geführte-installation) durch die Einrichtung führen lassen oder die [manuelle Installation](#manuelle-installation) verwenden. Für die [Demo](#frontend-ohne-python-oder-ollama) genügt Node.js mit npm.
+Lade das Repository herunter, entpacke gegebenenfalls das ZIP und öffne ein Terminal im Ordner mit dieser README. Die Anwendung startet als lokale Entwicklungsumgebung im Browser. Die folgenden Befehle gelten ab dem Projektordner, sofern kein anderer Ordner angegeben ist.
 
-**Für den Live-Betrieb muss Ollama separat installiert und gestartet sein.** Die Anwendung und der Assistent installieren weder Ollama noch Modelle und starten oder beenden den Dienst nicht. Ein bestehender Dokumentenindex ist nicht erforderlich.
+| Ziel | Voraussetzungen | Einstieg |
+|---|---|---|
+| Oberfläche mit Beispieldaten | Node.js ab 22.13 und npm | [Demo starten](#frontend-ohne-python-oder-ollama) |
+| Eigene Dateien im Chat | Zusätzlich Python 3.11–3.13 mit venv und pip, Ollama und ein Chatmodell | [Geführte Installation](#geführte-installation) oder [manuelle Installation](#manuelle-installation) |
+| Ordner oder Mail-Importe indexieren | Zusätzlich ein lokales Embedding-Modell | [Erster Funktionstest](#erster-funktionstest) |
+| PDF-Seiten als Bilder auswerten | Chatmodell mit Vision für den Direktupload | [PDF-Verarbeitung](#pdf-verarbeitung-beim-direktupload) |
+| Mail-Verarbeitung einrichten | Laufendes Backend, für reine Ablage kein Modell nötig | [Lokaler Mailserver](#lokaler-mail-empfang) oder [externes Konto](#externes-konto-einrichten) |
 
-Für die optionale [lokale Mail-Weiterleitung](#lokaler-mail-empfang) ist kein eigenes Postfach erforderlich. Der SMTP-Empfang ist bei der Installation ausgeschaltet.
+**Schon installiert?** Direkt zu [Neustart und Updates](#neustart-und-updates), [Daten und Konfiguration](#daten-und-konfiguration), [Fehlerbehebung](#fehler-bei-der-einrichtung) oder [automatischen Tests](#automatische-tests-ohne-ollama).
+
+Für den Live-Chat muss Ollama separat bereitstehen. Installation und Betrieb von Ollama sowie die Modellauswahl liegen bei dir. Ein vorhandener Index, eine bestimmte Grafikkarte, ein bestimmtes Modell und ein Mailkonto sind für den ersten Chat nicht erforderlich. Mail-Verarbeitung ist bei einer Neuinstallation ausgeschaltet.
 
 ### Geführte Installation
 
-Für den Assistenten brauchst du nur [Python](https://www.python.org/downloads/) und einen Browser. Wenn Python noch fehlt, installiere am besten Python 3.13. Starte im Projektordner einen der folgenden Befehle.
+Zum Starten des Assistenten brauchst du nur [Python](https://www.python.org/downloads/) und einen Browser. Wenn Python noch fehlt, installiere am besten Python 3.13. Starte im Projektordner einen der folgenden Befehle.
 
 **macOS oder Linux**
 
@@ -28,17 +36,17 @@ python3 prerequisites.py
 py prerequisites.py
 ```
 
-1. Der Assistent öffnet eine lokale Seite. Falls sich kein Fenster öffnet, kopiere die Adresse aus dem Terminal in den Browser. Lass das Terminal geöffnet.
+1. Der Assistent öffnet eine lokale Seite. Mit dem Zusatz `--no-browser` wird nur die Adresse ausgegeben. Die Datei `setup-guide.html` ist eine Vorlage für das Skript. Falls sich kein Fenster öffnet, kopiere die Adresse aus dem Terminal in den Browser. Lass das Terminal geöffnet.
 2. Klicke pro Schritt zuerst auf **Prüfen**. Bei **Erfüllt** geht es mit **Weiter** zur nächsten Voraussetzung. Fehlt etwas, folge den Hinweisen und prüfe erneut. Die angezeigten Befehle führst du selbst in einem anderen Terminal aus. Nach Änderungen am Suchpfad kann ein Neustart des Assistenten in einem neuen Terminal nötig sein.
 3. Der Assistent prüft Python, Node.js, npm, den lokalen Ollama-Dienst, das Chatmodell und ein Embedding-Modell. Für einzelne Anhänge kannst du den letzten Modellcheck **überspringen**.
 4. Starte die Anwendung nach den Anweisungen im letzten Schritt. Klicke anschließend auf **Prüfen**. Auch mit null Dokumenten ist die Einrichtung erfolgreich.
-5. Beende den Assistenten in seinem eigenen Terminal mit **Strg+C**. Lass die Anwendung laufen und folge dem Abschnitt [Erster Funktionstest](#erster-funktionstest).
+5. Klicke nach erfolgreicher Prüfung auf **Weiter**. Beende den Assistenten in seinem eigenen Terminal mit **Strg+C**. Lass die Anwendung laufen und folge dem Abschnitt [Erster Funktionstest](#erster-funktionstest).
 
 ### Manuelle Installation
 
 1. Installiere Python 3.11–3.13 mit `venv` und `pip` sowie [Node.js](https://nodejs.org/) ab 22.13 mit npm. Für die Paketinstallation ist ein Internetzugang erforderlich.
 2. Installiere [Ollama](https://ollama.com/download) und öffne die Ollama-App. Alternativ kannst du den Dienst mit `ollama serve` starten. Prüfe unter [localhost:11434/api/tags](http://localhost:11434/api/tags), ob eine Modellliste angezeigt wird.
-3. Stelle mindestens ein lokales Chatmodell bereit. Für PDF-Seitenbilder muss es Vision unterstützen. Nur für die Ordnerindexierung brauchst du zusätzlich ein Embedding-Modell. Diese Befehle zeigen Beispiele für den separaten Download, falls die jeweiligen Modelle noch fehlen.
+3. Stelle mindestens ein lokales Chatmodell bereit. Für PDF-Seitenbilder muss es Vision unterstützen. Für die Ordnerindexierung und für durchsuchbare Mail-Importe brauchst du zusätzlich ein Embedding-Modell. Diese Befehle zeigen Beispiele für den separaten Download, falls die jeweiligen Modelle noch fehlen.
 
 ```bash
 ollama pull qwen3.5:9b
@@ -51,7 +59,18 @@ ollama pull nomic-embed-text
 bash startDevServer.sh
 ```
 
-Das Skript verwendet eine passende `.venv` oder legt `.venv-rag` an, installiert die Python- und npm-Pakete und startet FastAPI und Vite. Die Ports 8000 und 5173 müssen frei sein. Für den nativen Ordnerdialog unter Linux wird Zenity benötigt.
+Das Skript benötigt Bash, `curl` und für die Portprüfung `lsof`. Es verwendet eine passende `.venv` oder legt `.venv-rag` an, aktualisiert pip, installiert bei jedem Aufruf die Python- und npm-Pakete und startet FastAPI und Vite. Die Ports 8000 und 5173 müssen frei sein. Für den nativen Ordnerdialog unter Linux wird Zenity benötigt.
+
+Alternativ kannst du die Installation in einer frischen Kopie ohne Startskript durchführen. Ersetze bei Bedarf `python3.13` durch `python3.12` oder `python3.11`.
+
+```bash
+python3.13 -m venv .venv-rag
+.venv-rag/bin/python -m pip install --upgrade pip
+.venv-rag/bin/python -m pip install -r requirements.txt
+npm --prefix frontend ci
+```
+
+Danach beide Server wie unter [Neustart](#neustart-und-updates) starten.
 
 **Windows PowerShell**
 
@@ -77,50 +96,86 @@ Bei späteren Starts genügt jeweils die letzte Zeile pro Terminal, solange sich
 1. Öffne [Lokalassistent](http://127.0.0.1:5173). Schalte unter **Einstellungen** den **Demo-Modus** aus und speichere.
 2. Wähle das Chatmodell und lade über die Büroklammer `tests/manual/ticket.txt` hoch.
 3. Frage „Wie lautet der Buchungscode?“ Die erwartete Antwort ist **RS-69317**. Für diesen Test brauchst du weder einen Index noch ein Embedding-Modell.
-4. Für die Ordnersuche kannst du später einen Ordner wählen und den ersten Index erstellen. Zum Beenden der Anwendung drücke **Strg+C** in den Server-Terminals.
+4. Optional auf einer frischen Installation mit Embedding-Modell die **Ordnersuche** testen. Wähle **Neue Unterhaltung**, dann den Ordner `tests/manual`. Warte auf die Indexierung, stelle dieselbe Frage und öffne die Quelle zu `ticket.txt`. Bei einem vorhandenen Bestand ersetzt dieser Schritt die bisherige Ordnerauswahl.
+5. Zum Beenden der Anwendung drücke **Strg+C** in den Server-Terminals.
 
-## Minimal- und Optimalversion
+### Neustart und Updates
 
-### Minimalversion
+**Normaler Start nach der Installation.** Öffne zwei Terminals im Projektordner. Die folgenden Befehle verwenden die bereits installierten Pakete und funktionieren mit einem lokalen Ollama und bereits geladenen Modellen auch ohne Internet. Für die reine Demo genügt das zweite Terminal.
 
-* Lokale Dokumentensuche (ChatBot)
-* Quellenverweise
-* Benutzeroberfläche (GUI)
-* Dokumenten-Management
-* [Dokumente aus lokal weitergeleiteten E-Mails übernehmen](#lokaler-mail-empfang)
+| Terminal | macOS und Linux | Windows PowerShell |
+|---|---|---|
+| 1 · Backend | `.venv-rag/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000` | `.\.venv-rag\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000` |
+| 2 · Frontend | `npm --prefix frontend run dev` | `npm.cmd --prefix frontend run dev` |
 
-### Optimalversion (Nice-to-have)
+Hat das Bash-Skript eine vorhandene `.venv` verwendet, ersetze im ersten Befehl `.venv-rag` durch `.venv`. Verwendest du eine projektlokale Node-Installation wie das Startskript, setze im zweiten Bash-Terminal zuvor `export PATH="$PWD/.node/node_modules/.bin:$PATH"`. Öffne [die Anwendung](http://127.0.0.1:5173) und lasse beide Terminals geöffnet. Zum Beenden in beiden **Strg+C** drücken. Ollama wird unabhängig davon verwaltet.
 
-* Kalender auslesen
-* Kontakte lesen
-* Externe API als Experte
-* CLI
+**Nach einem Update.** Beende zuerst die Anwendung und sichere bei wichtigen Daten das gesamte [Datenverzeichnis](#daten-und-konfiguration). Aktualisiere die Projektdateien. Unter macOS und Linux erledigt `bash startDevServer.sh` Paketinstallation und Start. Alternativ die beiden Installationsbefehle der jeweiligen Plattform ausführen und danach wie oben starten.
 
+| Pakete | macOS und Linux | Windows PowerShell |
+|---|---|---|
+| Backend | `.venv-rag/bin/python -m pip install -r requirements.txt` | `.\.venv-rag\Scripts\python.exe -m pip install -r requirements.txt` |
+| Frontend | `npm --prefix frontend ci` | `npm.cmd --prefix frontend ci` |
 
-| AP Nr. | Beschreibung                                 | Wer              |         | Status      |
-| ------ | -------------------------------------------- | ---------------- | ------- | ----------- |
-| 1      | Repo anlegen, allgemeine Planung             | Alle             | Woche 1 | In Progress |
-| 2      | GUI entwerfen                                | Dominik + Moritz | Woche 2 | Open        |
-| 3      | LLM Auswahl + Erste Einrichtung              | Robert           | Woche 2 | Done        |
-| 4      | RAG aufsetzen                                | Dominik + Moritz | Woche 3 | Open        |
-| 5      | LLM in GUI implementieren                    | Robert           | Woche 3 | In Progress |
-| 6      | Datei-Sortierungsfunktion                    | Alle             | Woche 4 | Open        |
-| 7      | Finale Zusammenführung (evtl. Zusatzfeature) | Alle             | Woche 4 | Open        |
-| 8      | Präsentation, Doku, Evaluation               | Alle             | Woche 5 | Open        |
+Bei einer neuen Kopie die Umgebungen neu anlegen. Virtuelle Python-Umgebungen und `node_modules` gehören nicht in einen Umzug. Für das Update der Mail-Einstellungen ist keine Neuindexierung nötig. Neue Leser oder geänderte Dokumentformate können einen erneuten Ordnerscan erfordern.
 
-### Doku & Evaulation
+### Daten und Konfiguration
 
-* Doku: Kurz, wenig technisch (minimal), Sinn des Projekts & Arbeitsverteilung ist wichtig
-* Evaluation: Kein Bericht nur in der Präsi erwähnen, Nutzerstudie oder LLM as Judge, Zeigen, dass Projekt funktioniert 
+Die folgenden Variablen gelten für das Backend und werden beim Start gelesen. Setze sie bei Bedarf im selben Terminal **vor** dem Start. Die Anwendung lädt keine `.env`-Datei automatisch.
 
-**möglichst viel von Nice to Have umsetzen**
+| Variable | Standard | Verwendung |
+|---|---|---|
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Basisadresse ohne `/api`. Bei einem anderen lokalen Port auch im Terminal des Installationsassistenten setzen. |
+| `ASSISTANT_DATA_DIR` | `data/` im Projektordner | Eigener absoluter Pfad für Katalog, Vektoren, Mail-Konfiguration und Eingänge. |
+| `APP_DEBUG` | aus | `true` aktiviert die [lokale Diagnose](#live-diagnose-für-ordnersuche-und-chat). |
+
+Beispiel für einen separaten Testbestand unter macOS oder Linux mit Bash:
+
+```bash
+export ASSISTANT_DATA_DIR="$HOME/Lokalassistent-Test"
+export APP_DEBUG=true
+bash startDevServer.sh
+```
+
+Unter Windows PowerShell vor dem Start des Backends:
+
+```powershell
+$env:ASSISTANT_DATA_DIR = "$HOME\Lokalassistent-Test"
+$env:APP_DEBUG = "true"
+```
+
+Ein neuer Datenordner startet mit leerem Index und deaktiviertem Mail-Empfang. Für die Rückkehr zum Standard ein neues Terminal ohne diese Variablen öffnen. Die Ordnerauswahl kann zusätzlich im Browser gespeichert sein. Vor einer Indexierung den ausgewählten Pfad prüfen.
+
+- **Dauerhaft auf dem Rechner** bleiben `index.json` mit extrahiertem Dokumenttext, `chroma/` mit Suchdaten sowie bei Mail-Nutzung `mail.json`, `inbox/` und `mail-processed.sqlite3`. Diese Dateien können vertrauliche Daten enthalten. Den Ordner außerhalb öffentlicher Freigaben aufbewahren. Bei einem eigenen Pfad im Repository prüfen, dass Git ihn ignoriert.
+- **Sicherung und Umzug** umfassen zusätzlich die ursprünglichen Dokumentordner. Der Katalog verweist auf lokale Pfade. Nach einem Pfadwechsel Ordner neu wählen und indexieren. Die Mail-Zugangsdaten liegen im Systemschlüsselbund und müssen auf einem neuen Rechner erneut eingegeben werden. Vor dem Umzug die Mail-Verarbeitung deaktivieren. Ein fehlender Abgleichspeicher kann erneute Importe auslösen.
+- **Im Browser** bleiben unter anderem Modus, Ordnerauswahl und Antwortlimits gespeichert. Ein Neuladen löscht den aktuellen Chat und direkte Anhänge. Andere Browserprofile oder eine andere Adresse wie `localhost` statt `127.0.0.1` können andere Einstellungen anzeigen.
+
+### Fehler bei der Einrichtung
+
+| Symptom | Prüfung und Abhilfe |
+|---|---|
+| Python oder `venv` fehlt | Mit `python3.13 --version` bzw. `py -3.13 --version` prüfen. Bei Python 3.11 oder 3.12 die Versionsnummer anpassen. Unter Linux ggf. das passende `python3-venv`-Paket installieren. |
+| `No module named …` oder Fehler bei Chroma | Die Backend-Pakete in genau der Umgebung installieren, mit der Uvicorn läuft. Mit deren Python `-m pip check` ausführen. Nach einem Python-Wechsel eine neue Umgebung anlegen. |
+| Falsches Node.js oder npm | `node --version` und `npm --version` prüfen. Nach Änderungen am Suchpfad ein neues Terminal öffnen. Das Bash-Skript bevorzugt eine vorhandene Installation unter `.node/node_modules/.bin/`. |
+| Port belegt | Bereits laufende Instanz in ihrem Terminal beenden. Im Live-Modus müssen 5173 für Vite und 8000 für FastAPI frei sein. Die optionalen lokalen Mail-Ports sind in der Oberfläche änderbar. |
+| Oberfläche zeigt Beispieldaten | **Einstellungen → Demo-Modus** ausschalten und speichern. [Backend-Index](http://127.0.0.1:8000/api/index) und [Index über Vite](http://127.0.0.1:5173/api/index) müssen beide JSON liefern. Null Dokumente sind beim ersten Start normal. |
+| Keine Modelle | [Ollama-Modellliste](http://localhost:11434/api/tags) und [FastAPI-Modellliste](http://127.0.0.1:8000/api/models) vergleichen. Die Oberfläche zeigt Chatmodelle. Bei fehlendem Embedding-Modell funktioniert der Direktupload weiterhin. |
+| Ordnerdialog fehlt | Unter Linux Zenity installieren. Unter Windows derzeit den Direktupload verwenden. Der native Dialog wird vom Vite-Server bereitgestellt. |
+| Externer Mail-Abruf deaktiviert | Unter [Zugangsdaten verwalten](#zugangsdaten-verwalten) die Voraussetzungen prüfen. Die lokale Dokumentensuche und der lokale SMTP-Empfang funktionieren ohne externes Konto. |
+
 
 ## Entwicklung
 
 ### Frontend ohne Python oder Ollama
 
-Mit Node.js 22.13+ im Ordner `frontend` zuerst `npm install` und dann `npm run dev` ausführen.
-Alternativ startet `bash startDevServer.sh --demo` nur Vite.
+Im Projektordner mit Node.js ab 22.13 starten. Unter Windows PowerShell `npm.cmd` statt `npm` verwenden.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Alternativ startet `bash startDevServer.sh --demo` aus dem Projektordner nur Vite.
 Unter http://127.0.0.1:5173 öffnet sich beim ersten Besuch die Demo mit Beispieldateien und simulierten Antworten.
 Der Browser merkt sich die Moduswahl. Bei einem früheren Live-Start unter **Einstellungen → Demo-Modus** wieder einschalten und speichern.
 
@@ -134,7 +189,7 @@ Im Live-Modus gilt dieselbe Oberfläche wie in der Demo: Ordnerwahl unten im Cha
 
 FastAPI liest die Umgebungsvariable `OLLAMA_BASE_URL` beim Start (Standard `http://localhost:11434`). Für entfernte Server muss zusätzlich **Nur lokale Verarbeitung** deaktiviert werden. Dabei kann der bisherige Verlauf mit der nächsten Frage übertragen werden. Die lokale Beschränkung prüft die Serveradresse und erkennbare Cloud-Modelle. Wie der Server Anfragen verarbeitet oder protokolliert, liegt beim Betreiber.
 
-Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index` und `/api/documents` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
+Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index`, `/api/documents` und `/api/mail` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
 
 ### Dateiformate und Quellen
 
@@ -160,7 +215,7 @@ Tabellen werden in Blöcke von bis zu 20 nicht leeren Zeilen eingeteilt. Die ers
 2. Beide Dateien einzeln hochladen und jeweils „Wie lange ist die Kündigungsfrist? Bitte mit Quelle.“ fragen. Die Quelle sollte den Abschnitt „Vertrag“ öffnen.
 3. In Excel oder Calc auf dem Blatt „Reisen“ die Spalten „Ziel“ und „Code“ anlegen. In Zeile 2 „Bonn“ und „SOL-3514“ eintragen. Als XLSX und ODS speichern.
 4. Beide Dateien einzeln hochladen und „Wie lautet der Code für Bonn?“ fragen. Erwartet wird SOL-3514 mit einer Quelle für „Reisen · A1:B2“. Beim Anklicken erscheint die Tabelle.
-5. Mit einem verfügbaren Embedding-Modell die Testdateien in einem Testordner indexieren. „Indexierte Ordner“ auswählen, erneut fragen und die Fundstellen prüfen. Eine Neuindexierung ersetzt den aktiven Index.
+5. Mit einem verfügbaren Embedding-Modell die Testdateien in einem Testordner indexieren. „Indexierte Ordner“ auswählen, erneut fragen und die Fundstellen prüfen. Eine Neuindexierung ersetzt den Ordnerbestand. Indexierte Mail-Importe bleiben erhalten.
 
 ### Direktupload und Funktionstest
 
@@ -223,6 +278,8 @@ Für einen Funktionstest zwei Textdateien in einem separaten Testordner indexier
 Der NDJSON-Stream liefert Textteile (`delta`) und am Ende Metadaten (`done`) oder einen Fehler (`error`). `done.sources` enthält nur Treffer, deren Nummer die aktuelle Antwort zitiert, z. B. `[2]` oder `[1, 3]`. Ohne gültigen Verweis bleibt die Liste leer. Die Nummern bleiben unverändert, damit die Links zur passenden Seite führen. Dieser Filter prüft die Zuordnung der Nummern, nicht die inhaltliche Richtigkeit einer Aussage.
 
 ### Automatische Tests ohne Ollama
+
+Die Tests verwenden temporäre Daten und simulierte Modelle. Die Mail-Tests benötigen freie lokale TCP-Ports auf Loopback. Der TLS-Test erzeugt bei installiertem OpenSSL ein temporäres Testzertifikat. Ein echtes Mailkonto ist dafür nicht nötig.
 
 - Im Projektverzeichnis mit aktivierter Python-Umgebung (Python 3.11–3.13) `python -m unittest discover -s tests` ausführen.
 - Im Ordner `frontend` mit Node.js 22.13+ `npm test` und `npm run build` ausführen.
@@ -374,3 +431,41 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 `backend/mail_protocols.py` kapselt die externen Protokolle, `backend/mail_sync.py` den Abgleich und `backend/credentials.py` den Systemschlüsselbund. `POST /api/mail/test` testet die Verbindung. `DELETE /api/mail/credential` entfernt die gespeicherten Zugangsdaten. Die Tests unter `tests/test_external_mail.py` simulieren das Postfach und den Schlüsselbund. `tests/test_mail_tls.py` verwendet temporäre TLS-Server auf Loopback und bei vorhandenem OpenSSL ein eigenes Testzertifikat.
 
 Die automatischen Tests unter `tests/test_mail.py` verwenden einen temporären lokalen TCP-Port, synthetische Nachrichten und Test-Embeddings. Die Testumgebung muss Loopback-Verbindungen erlauben.
+
+## Ursprünglicher Projektplan
+
+Die folgende Aufgabenverteilung und die Statusangaben stammen aus der Planungsphase. Den aktuellen Funktionsumfang beschreiben die Abschnitte oben.
+
+### Minimalversion
+
+* Lokale Dokumentensuche (ChatBot)
+* Quellenverweise
+* Benutzeroberfläche (GUI)
+* Dokumenten-Management
+* [Dokumente aus lokal weitergeleiteten E-Mails übernehmen](#lokaler-mail-empfang)
+
+### Optimalversion (Nice-to-have)
+
+* Kalender auslesen
+* Kontakte lesen
+* Externe API als Experte
+* CLI
+
+
+| AP Nr. | Beschreibung                                 | Wer              |         | Status      |
+| ------ | -------------------------------------------- | ---------------- | ------- | ----------- |
+| 1      | Repo anlegen, allgemeine Planung             | Alle             | Woche 1 | In Progress |
+| 2      | GUI entwerfen                                | Dominik + Moritz | Woche 2 | Open        |
+| 3      | LLM Auswahl + Erste Einrichtung              | Robert           | Woche 2 | Done        |
+| 4      | RAG aufsetzen                                | Dominik + Moritz | Woche 3 | Open        |
+| 5      | LLM in GUI implementieren                    | Robert           | Woche 3 | In Progress |
+| 6      | Datei-Sortierungsfunktion                    | Alle             | Woche 4 | Open        |
+| 7      | Finale Zusammenführung (evtl. Zusatzfeature) | Alle             | Woche 4 | Open        |
+| 8      | Präsentation, Doku, Evaluation               | Alle             | Woche 5 | Open        |
+
+### Doku & Evaluation
+
+* Doku: Kurz, wenig technisch (minimal), Sinn des Projekts & Arbeitsverteilung ist wichtig
+* Evaluation: Kein Bericht nur in der Präsi erwähnen, Nutzerstudie oder LLM as Judge, Zeigen, dass Projekt funktioniert
+
+**möglichst viel von Nice to Have umsetzen**
