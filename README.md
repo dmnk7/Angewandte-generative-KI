@@ -13,6 +13,7 @@ Lade das Repository herunter, entpacke gegebenenfalls das ZIP und öffne ein Ter
 | Oberfläche mit Beispieldaten | Node.js ab 22.13 und npm | [Demo starten](#frontend-ohne-python-oder-ollama) |
 | Eigene Dateien im Chat | Zusätzlich Python 3.11–3.13 mit venv und pip, Ollama und ein Chatmodell | [Geführte Installation](#geführte-installation) oder [manuelle Installation](#manuelle-installation) |
 | Ordner oder Mail-Importe indexieren | Zusätzlich ein lokales Embedding-Modell | [Erster Funktionstest](#erster-funktionstest) |
+| Dateien dauerhaft organisieren | Eigener Indexordner mit Hardlinks, lokale Chat- und Embedding-Modelle | [Organisation und Rewind](#dokumente-organisieren-und-rewind) |
 | PDF-Seiten als Bilder auswerten | Chatmodell mit Vision für den Direktupload | [PDF-Verarbeitung](#pdf-verarbeitung-beim-direktupload) |
 | Mail-Verarbeitung einrichten | Laufendes Backend, für reine Ablage kein Modell nötig | [Lokaler Mailserver](#lokaler-mail-empfang) oder [externes Konto](#externes-konto-einrichten) |
 
@@ -147,7 +148,7 @@ $env:APP_DEBUG = "true"
 Ein neuer Datenordner startet mit leerem Index und deaktiviertem Mail-Empfang. Für die Rückkehr zum Standard ein neues Terminal ohne diese Variablen öffnen. Die Ordnerauswahl kann zusätzlich im Browser gespeichert sein. Vor einer Indexierung den ausgewählten Pfad prüfen.
 
 - **Dauerhaft auf dem Rechner** bleiben `index.json` mit extrahiertem Dokumenttext, `chroma/` mit Suchdaten sowie bei Mail-Nutzung `mail.json`, `inbox/` und `mail-processed.sqlite3`. Diese Dateien können vertrauliche Daten enthalten. Den Ordner außerhalb öffentlicher Freigaben aufbewahren. Bei einem eigenen Pfad im Repository prüfen, dass Git ihn ignoriert.
-- **Sicherung und Umzug** umfassen zusätzlich die ursprünglichen Dokumentordner. Der Katalog verweist auf lokale Pfade. Nach einem Pfadwechsel Ordner neu wählen und indexieren. Die Mail-Zugangsdaten liegen im Systemschlüsselbund und müssen auf einem neuen Rechner erneut eingegeben werden. Vor dem Umzug die Mail-Verarbeitung deaktivieren. Ein fehlender Abgleichspeicher kann erneute Importe auslösen.
+- **Sicherung und Umzug** umfassen zusätzlich die ursprünglichen Dokumentordner. Der Katalog verweist auf lokale Pfade. Nach einem Pfadwechsel Ordner neu wählen und indexieren. Die Mail-Zugangsdaten liegen im Systemschlüsselbund und müssen auf einem neuen Rechner erneut eingegeben werden. Vor dem Umzug bei aktiver Organisation Rewind abschließen und die Mail-Verarbeitung deaktivieren. Ein fehlender Abgleichspeicher kann erneute Importe auslösen.
 - **Im Browser** bleiben unter anderem Modus, Ordnerauswahl und Antwortlimits gespeichert. Ein Neuladen löscht den aktuellen Chat und direkte Anhänge. Andere Browserprofile oder eine andere Adresse wie `localhost` statt `127.0.0.1` können andere Einstellungen anzeigen.
 
 ### Fehler bei der Einrichtung
@@ -189,7 +190,7 @@ Im Live-Modus gilt dieselbe Oberfläche wie in der Demo: Ordnerwahl unten im Cha
 
 FastAPI liest die Umgebungsvariable `OLLAMA_BASE_URL` beim Start (Standard `http://localhost:11434`). Für entfernte Server muss zusätzlich **Nur lokale Verarbeitung** deaktiviert werden. Dabei kann der bisherige Verlauf mit der nächsten Frage übertragen werden. Die lokale Beschränkung prüft die Serveradresse und erkennbare Cloud-Modelle. Wie der Server Anfragen verarbeitet oder protokolliert, liegt beim Betreiber.
 
-Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index`, `/api/documents` und `/api/mail` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
+Der Verlauf bleibt im Arbeitsspeicher der Seite. `/neu`, Neuladen und Moduswechsel löschen ihn. Ein Modellwechsel behält ihn bei. Vite leitet die API-Pfade `/api/models`, `/api/chat`, `/api/index`, `/api/documents`, `/api/mail` und `/api/organisation` an FastAPI weiter. Für ein separat bereitgestelltes Frontend dieselben Pfade ohne Antwortpufferung weiterleiten.
 
 ### Dateiformate und Quellen
 
@@ -301,6 +302,35 @@ Im Live-Modus unter **Einstellungen** direkt unter „Temperatur“ lassen sich 
 - **Thinking** ist standardmäßig aus. Der Server sendet diese Einstellung nur für Modelle, die über Ollama die Fähigkeit `thinking` melden.
 - **Tokenlimit für Denken und Antwort** setzt `num_predict` auf 512, 1024, 2048 (Standard), 4096 oder 8192. Das ist keine Zeitgrenze. Meldet Ollama das Erreichen des Limits, kann die Antwort unvollständig sein. Bei fehlendem Antworttext Thinking ausschalten oder das Limit erhöhen.
 - Bis zum ersten Antworttext zeigt der Chat den aktuellen Schritt und die Wartezeit in Sekunden. „Modell denkt nach“ erscheint nur, wenn der Server entsprechende Daten empfängt. Die Denkschritte selbst werden nicht angezeigt.
+
+## Dokumente organisieren und Rewind
+
+Die Funktion verschiebt echte Dateien. Für den ersten Versuch einen eigenen Testordner mit Kopien unkritischer Dateien verwenden. Vor dem Einsatz mit Originalen eine unabhängige Sicherung anlegen. Der Snapshot speichert Pfade und Dateimerkmale. Er enthält keine Sicherung des Dateiinhalts.
+
+### Vorbereitung und erster Durchlauf
+
+1. Backend und Frontend nach dem Update neu starten. Ein einzelner FastAPI-Prozess verwaltet den Datenordner. Es werden keine zusätzlichen Pakete benötigt. Für die Klassifikation ein lokales Ollama-Chatmodell und für die Ordnersuche ein lokales Embedding-Modell bereitstellen.
+2. Einen beschreibbaren Ordner auf einem Dateisystem mit Hardlinks wählen. Darin beispielsweise `Original/Police.txt` mit einem Text zur Krankenversicherung und den leeren Ordner `Original/Leer/` anlegen. Den Ordner oberhalb von `Original` im Live-Modus als **ersten Indexordner** indexieren. Projekt, Benutzerverzeichnis und Anwendungsdaten getrennt halten. Weitere Suchordner außerhalb des ersten Ordners bleiben unverändert.
+3. In der Dateiseitenleiste **Organisation → Kategorien ansehen** öffnen. Das gewählte Chatmodell erhält die Hierarchie und Regeln aus [categories.json](categories.json), Dokumentauszüge, Tags und gegebenenfalls den zugehörigen Mailtext. Das Thema hat Vorrang vor dem Dateityp. Das Backend akzeptiert nur zulässige Kategorie-IDs und ermittelt selbst die Verzeichnisse. Bei Unsicherheit oder ungültiger Antwort gilt die Auffangkategorie „Nicht zugeordnet“. Ein Verbindungsfehler wird angezeigt.
+4. **Neue Dokumente automatisch einordnen** nach Wunsch setzen und **Organisation vorschauen** wählen. Die erste Klassifikation kann pro Datei eine Modellanfrage benötigen. Die Vorschau verändert den Dokumentordner nicht. Zielstruktur, Dateinamen und Hauptordner prüfen. Erst **Jetzt organisieren** bestätigt die Verschiebung und startet einen neuen Snapshot. Die Dateinamen bleiben erhalten. Nur benötigte Kategorieordner werden angelegt.
+5. Die verschobene Datei in **Dateien** öffnen und eine Frage zum Inhalt stellen. Die Dokument-ID und die vorhandenen Vektoren bleiben erhalten. Ein erneuter Indexaufbau ist für die Verschiebung nicht nötig.
+
+### Laufender Betrieb
+
+- **Dauerhaft importieren** speichert eine Datei im verwalteten Ordner und nimmt sie in die Suche auf. Bei ausgeschalteter Automatik bleibt sie direkt im Hauptordner. Der bisherige Chat-Anhang bleibt temporär.
+- Bei aktiver Automatik prüft das Backend den Ordner etwa alle zehn Sekunden auf neue unterstützte Dateien. Direkt abgelegte Dateien müssen seit mindestens zehn Sekunden unverändert sein. Bei großen Kopiervorgängen die Automatik vorübergehend ausschalten. Beim Einschalten werden auch bisher unverwaltete Dateien erkannt. Die Automatik verwendet das bei der ersten Organisation gewählte Modell und läuft bei geschlossenem Browser weiter, solange das Backend läuft.
+- Für SMTP-Routen oder das externe Konto unter **E-Mail-Verarbeitung** die Aktion **Anhänge bei aktiver Automatik nach Thema ablegen** einschalten und speichern. Sie aktiviert Anhänge und Ordnersuche. Bei aktiver Automatik gelangen unterstützte Anhänge über einen temporären Ordner `Import-<ID>` direkt in den Hauptordner. Die thematische Ablage hat dort Vorrang vor der Typablage. Nachricht, Manifest und optionales Original bleiben im Posteingang. Bei ausgeschalteter Automatik oder fehlender Aktivierung gilt die normale Ablage im Posteingang.
+- Die Ordnersuche bestimmt die unterstützten Formate. Versteckte Dateien, Office-Sperrdateien und vom Index ausgeschlossene Ordner wie `node_modules` oder `data` werden übersprungen. Andere Dateiformate erhalten keine thematische Kategorie. Nicht leere Verzeichnisse werden nie gelöscht.
+
+### Rewind prüfen und Fehler beheben
+
+1. Nach der ersten Organisation etwa einen Testkontoauszug als `Bank.txt` dauerhaft importieren. Warten, bis die Datei in der Suche erscheint. Den Zielpfad prüfen.
+2. **Rewind ansehen** zeigt die Rückwege und die Ordnerstruktur. **Rewind ausführen** stellt die ursprünglichen Pfade einschließlich leerer Ordner wieder her. Spätere Dateien behalten ihren aktuellen relativen Pfad unter `New Documents/`. Bei Zuordnung zu Bankkonten entsteht beispielsweise `New Documents/Finanzen/Bankkonten/Bank.txt`. Prüfen, dass `Original/Police.txt` und `Original/Leer/` wieder vorhanden sind und jede Datei nur einmal existiert.
+3. Damit endet der aktive Zyklus. Die nächste bestätigte Organisation nimmt den dann vorhandenen Bestand einschließlich `New Documents` als neuen Ausgangszustand. Vor einem Wechsel des Hauptordners oder einem Umzug auf einen anderen Rechner zuerst Rewind abschließen.
+
+**Konflikte.** Bei zwei gleichen Zieldateinamen, fremden Verknüpfungen, fehlenden oder veränderten verwalteten Dateien stoppt der Vorgang. Die angezeigten Pfade prüfen. Eine extern verschobene Datei an ihren erwarteten Ort zurücklegen. Bei einer Namenskollision vor der ersten Organisation die Dateinamen außerhalb der Anwendung klären und den Ordner neu indexieren. Vor einer erneuten Vorschau einen laufenden Mail-Import abschließen oder unter **Letzte Eingänge** erneut verarbeiten. Während der Organisation keine Dateien parallel bearbeiten.
+
+**Unterbrechung.** Das Backend schreibt den bestätigten Plan vor der ersten Verschiebung in `ASSISTANT_DATA_DIR/organisation/pending.json`. Ein exklusiver Hardlink und das Entfernen des alten Namens verschieben die Datei ohne Inhaltskopie. Nach einem Abbruch können vorübergehend beide Namen auf dieselbe Datei zeigen. Nach dem Neustart unter **Organisation** die Pfade prüfen und **Fortsetzen** wählen. Keine der beiden Dateien oder Protokolldateien manuell löschen. `state.json` hält den aktuellen Zustand, `history/` die abgeschlossenen Vorgänge. Diese Daten zusammen mit dem Katalog und dem Index schützen und sichern.
 
 ## E-Mail-Verarbeitung
 
@@ -421,7 +451,7 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 - `manifest.json` enthält die ausgewählten Kopfzeilen, SMTP-Absender und Empfänger, Dateinamen, Aktionen, Tags und Verarbeitungsstatus. „Original sichern“ legt zusätzlich `original.eml` einschließlich sämtlicher Inhalte ab. „Nachricht als Nachricht.txt ablegen“ macht die gemeinsame Textdatei mit Kopfzeilen sichtbar. HTML wird als Text gelesen. Auch Anhänge einer als Nachricht weitergeleiteten Mail werden berücksichtigt.
 - Anhänge werden nummeriert. Nicht unterstützte Dateitypen erhalten zusätzlich `.bin` und werden nicht indexiert. Der Empfang prüft keine Schadsoftware. Nur vertrauenswürdige Dokumente öffnen. Jeder lokale Prozess, der den Port erreicht, kann an konfigurierte Adressen zustellen. Es gibt keine Absenderprüfung oder TLS. Keinen Port ins Netzwerk weiterleiten.
 - Die Informationsextraktion schreibt Seitenzahl, Textauszug sowie erkannte Datums- und Betragsmuster ins Manifest. Die Klassifikation nutzt lokale Schlüsselwörter für Rechnung, Versicherung, Vertrag und Sonstiges. Ein fester Typ hat Vorrang. Die automatische Ablage verschiebt jede Datei in einen Typ-Unterordner ihrer Zustellung. Diese Regeln können Angaben übersehen oder falsch zuordnen.
-- Nur die Aktion „In die Ordnersuche aufnehmen“ benötigt für die Mail-Verarbeitung ein lokales Ollama mit passendem Embedding-Modell. Der Import nutzt die vorhandenen Leser, die verfügbare OCR, die Abschnittsbildung und den gemeinsamen RAG-Index. Eingangsdateien werden bei normalen Ordnerscans übersprungen. Explizit indexierte Importe bleiben auch nach einem Wechsel der Suchordner im Index. Beim Löschen von Dateien den Ordnerindex neu aufbauen, um sie auch aus dem Suchbestand zu entfernen.
+- „In die Ordnersuche aufnehmen“ benötigt ein lokales Ollama mit passendem Embedding-Modell. Die optionale thematische Organisation verwendet zusätzlich ein lokales Chatmodell. Der Import nutzt die vorhandenen Leser, die verfügbare OCR, die Abschnittsbildung und den gemeinsamen RAG-Index. Eingangsdateien werden bei normalen Ordnerscans übersprungen. Explizit indexierte Importe bleiben auch nach einem Wechsel der Suchordner im Index. Beim Löschen von Dateien den Ordnerindex neu aufbauen, um sie auch aus dem Suchbestand zu entfernen.
 - Die SMTP-Bestätigung erfolgt nach lokaler Speicherung. Die weitere Verarbeitung läuft im Hintergrund. Beim Backend-Start werden wartende Zustellungen fortgesetzt. Für reine Ablage ist kein Chatmodell nötig.
 
 ### Technische Integration
