@@ -245,14 +245,56 @@ Im Live-Modus unter **Einstellungen** direkt unter „Temperatur“ lassen sich 
 - **Tokenlimit für Denken und Antwort** setzt `num_predict` auf 512, 1024, 2048 (Standard), 4096 oder 8192. Das ist keine Zeitgrenze. Meldet Ollama das Erreichen des Limits, kann die Antwort unvollständig sein. Bei fehlendem Antworttext Thinking ausschalten oder das Limit erhöhen.
 - Bis zum ersten Antworttext zeigt der Chat den aktuellen Schritt und die Wartezeit in Sekunden. „Modell denkt nach“ erscheint nur, wenn der Server entsprechende Daten empfängt. Die Denkschritte selbst werden nicht angezeigt.
 
+## E-Mail-Verarbeitung
+
+Nach dem Update Backend und Frontend neu starten. `bash startDevServer.sh` installiert die Python-Pakete aus `requirements.txt`. Bei manueller Installation zuerst in der Backend-Umgebung `python -m pip install -r requirements.txt` ausführen. Für die Mail-Dienste einen einzelnen FastAPI-Prozess verwenden.
+
+Im Live-Modus unter **Einstellungen → E-Mail-Verarbeitung** den Hauptschalter aktivieren und die Betriebsart wählen. **Mail-Einstellungen übernehmen** speichert die Änderungen sofort und unabhängig von den übrigen Einstellungen. Eine Neuinstallation beginnt mit ausgeschalteten Mail-Diensten. Bisherige lokale Konfigurationen behalten ihren Aktivierungszustand.
+
+- **Lokaler Mailserver** verwendet die konfigurierten SMTP-Routen und optional das leere POP3-Postfach. Kein Internetzugang oder externes Konto erforderlich.
+- **Externes E-Mail-Konto** ruft ein Postfach über IMAP oder POP3 ab. Beide lokalen Listener sind in dieser Betriebsart geschlossen. Der Workflow gilt für alle abgerufenen Nachrichten.
+- **Hauptschalter aus** stoppt die Listener und den automatischen Abruf. Bereits lokal angenommene Aufträge können noch fertig verarbeitet werden. Die gespeicherten Einstellungen und der Schlüsselbundeintrag bleiben erhalten. Das Schließen des Browsers allein beendet die Hintergrunddienste nicht.
+
+### Externes Konto einrichten
+
+**Beim ersten Abgleich werden auch bestehende Nachrichten abgerufen**, einschließlich bereits gelesener Nachrichten. Ein eigenes Importpostfach oder ein separater IMAP-Ordner begrenzt den Umfang. Für den Test zunächst nur wenige unkritische Nachrichten bereitstellen.
+
+1. **Externes E-Mail-Konto** wählen und die Verbindungsdaten des Anbieters eintragen. Das Protokoll und die Verschlüsselung setzen den üblichen Port ein. Abweichende Ports können anschließend eingegeben werden.
+
+   | Protokoll | TLS ab Verbindungsbeginn | Verschlüsselung vor der Anmeldung starten |
+   |---|---:|---:|
+   | IMAP | 993 | 143 (STARTTLS) |
+   | POP3 | 995 | 110 (STLS) |
+
+2. Für IMAP den exakten Ordnernamen angeben, z. B. `INBOX` oder den vom Anbieter verwendeten vollständigen Unterordnernamen. Das Intervall beträgt standardmäßig 300 Sekunden und ist zwischen 30 und 86.400 Sekunden einstellbar. Der erste Lauf beginnt beim Aktivieren.
+3. Benutzername und Passwort bzw. App-Passwort eingeben. Alternativ unterstützt die Anwendung ein bereits ausgestelltes **XOAUTH2-Zugriffstoken**. Ein abgelaufenes Token muss manuell ersetzt werden. Die Anwendung führt keinen OAuth-Browserdialog und keine automatische Token-Erneuerung aus.
+4. **Verbindung testen** prüft TLS, Anmeldung und Ordnerzugriff bzw. POP3-UIDL. Der Test lädt keine Nachrichteninhalte herunter und speichert keine neuen Zugangsdaten.
+5. Die gewünschten Aktionen wählen. Standardmäßig werden Anhänge gespeichert. Für Nachrichten ohne Anhang die Textablage oder die Originalablage aktivieren. Für den Chat **In die Ordnersuche aufnehmen** auswählen. Auch externe Importe verwenden die gemeinsame Mailquelle und die vorhandene lokale Dokumentverarbeitung.
+6. **Mail-Einstellungen übernehmen** anklicken. Den Status, die letzte erfolgreiche Synchronisierung und die Zähler im geöffneten Abschnitt beobachten. Die Anzeige aktualisiert sich alle fünf Sekunden. Pro Lauf werden bis zu 25 bisher unbekannte Nachrichten bearbeitet. Danach wird die Verbindung geschlossen. Die Zähler gelten seit dem Start der aktuellen Abrufkonfiguration. Ein erfolgreicher Abruf bestätigt die lokale Ablage. Das Ergebnis der nachfolgenden Verarbeitung steht unter **Letzte Eingänge**.
+
+**Lesestatus und Duplikate.** IMAP öffnet den Ordner schreibgeschützt mit `EXAMINE` und liest mit `BODY.PEEK[]`. Die Kombination aus Konto, Ordner, UIDVALIDITY und UID kennzeichnet die Nachricht. POP3 benötigt stabile UIDL-Kennungen. Die Anwendung sendet kein `DELE` und schließt die Verbindung ohne Übergang in den UPDATE-Zustand. POP3 definiert keinen standardisierten Gelesen-Status. Wie ein Anbieter den Abruf in anderen Clients anzeigt, liegt außerhalb der Anwendung. Wenn der Lesestatus erhalten bleiben muss, IMAP verwenden. Siehe [IMAP-Abruf und Flags](https://www.ietf.org/rfc/rfc3501.txt) und [POP3-Protokoll](https://www.ietf.org/rfc/rfc1939.txt).
+
+Unter `data/mail-processed.sqlite3` stehen gehashte Kennungen. Nach dem Neustart werden auch Kennungen aus den Zustellmanifesten berücksichtigt. Nachrichten über 25 MiB, nicht lesbare MIME-Nachrichten und Nachrichten ohne ausgewählte Inhalte können dauerhaft als übersprungen vermerkt werden. Änderungen am Workflow verarbeiten bekannte Nachrichten nicht erneut. Bei einem lokalen Speicherfehler wird die Zustellung beim nächsten Abgleich erneut versucht. Wenn die Ablage erfolgreich war und erst die Verarbeitung scheiterte, unter **Letzte Eingänge** erneut verarbeiten. Durch Wechsel des Servers, Ports, Protokolls, Benutzernamens oder IMAP-Ordners oder durch neue serverseitige Kennungen können dieselben Inhalte erneut erscheinen.
+
+### Zugangsdaten verwalten
+
+Die Anwendung benutzt [Python keyring](https://keyring.readthedocs.io/en/latest/) mit macOS-Schlüsselbund, Windows-Anmeldeinformationsverwaltung bzw. Secret Service unter Linux. Eine angemeldete Benutzersitzung mit freigegebenem Schlüsselbund wird vorausgesetzt. Ohne unterstützten sicheren Speicher bleibt der automatische externe Abruf gesperrt. Der lokale Modus funktioniert weiterhin. Verbindungen prüfen Serverzertifikat und Hostnamen. Es gibt keinen unverschlüsselten Rückfall.
+
+- Unter `data/mail.json` stehen Einstellungen einschließlich Benutzername und eine Schlüsselbundreferenz. Passwörter und Zugriffstoken werden nur im Systemschlüsselbund gespeichert. Der laufende Dienst hält die Zugangsdaten im Arbeitsspeicher. Er lädt sie beim Start und bei Änderungen der Kontoeinstellungen. Die einzelnen Abrufe lösen keine weiteren Schlüsselbundabfragen aus.
+- Zum Ersetzen ein neues Passwort oder ein Token eingeben und übernehmen. Ein leeres Feld verwendet den vorhandenen Eintrag. Bei geändertem Server, Port, Protokoll, TLS-Modus, Benutzernamen oder Anmeldemethode sind neue Zugangsdaten erforderlich.
+- **Zugangsdaten entfernen** löscht den Eintrag aus dem Systemschlüsselbund und beendet einen aktiven externen Abruf. Bereits importierte Nachrichten, Dokumente und gespeicherte Kennungen bleiben bestehen.
+- Die Oberfläche und das Backend nur lokal betreiben. Der Schlüsselbund schützt die Zugangsdaten. Die gespeicherten Mailtexte, Anhänge, Konfiguration und der Suchindex liegen weiterhin als lokale Anwendungsdaten vor.
+
+**Funktionstest.** Eine Testnachricht mit Anhang in den ausgewählten Ordner legen. Die Verbindung testen und den Abruf aktivieren. Nach dem ersten erfolgreichen Lauf die Ablage und bei IMAP den unveränderten Lesestatus kontrollieren. Danach das Backend neu starten und prüfen, dass kein zweiter Eintrag entsteht. Zum Abschluss den Hauptschalter ausschalten und übernehmen.
+
 ## Lokaler Mail-Empfang
 
-Ein Desktop-Mailprogramm auf demselben Rechner kann eine Nachricht direkt an den laufenden Assistenten weiterleiten. Der Assistent empfängt ausschließlich über SMTP. Er liest kein persönliches Postfach aus, benötigt keine Zugangsdaten und versendet keine Nachrichten. Es gibt keine Weiterleitung an externe Empfänger.
+Ein Desktop-Mailprogramm auf demselben Rechner kann eine Nachricht direkt an den laufenden Assistenten weiterleiten. In dieser Betriebsart empfängt der Assistent ausschließlich über SMTP. Er liest kein persönliches Postfach aus, benötigt keine Zugangsdaten und versendet keine Nachrichten. Es gibt keine Weiterleitung an externe Empfänger.
 
 ### Einrichtung im Assistenten
 
 1. Nach einem Update Backend und Frontend neu starten. `bash startDevServer.sh` installiert auch `aiosmtpd`. Bei manueller Installation zuerst in der Backend-Umgebung `python -m pip install -r requirements.txt` ausführen. Ein einzelner FastAPI-Prozess genügt.
-2. Im Live-Modus **Einstellungen → Lokaler Mail-Empfang** öffnen. Standardwerte sind `127.0.0.1` und Port `1025`. Erlaubt sind Loopback-Adressen, etwa `127.0.0.1` oder `::1`. Bei einem Portkonflikt in beiden Programmen denselben freien Port wählen.
+2. Im Live-Modus **Einstellungen → E-Mail-Verarbeitung → Lokaler Mailserver** öffnen. Standardwerte sind `127.0.0.1` und Port `1025`. Erlaubt sind Loopback-Adressen, etwa `127.0.0.1` oder `::1`. Bei einem Portkonflikt in beiden Programmen denselben freien Port wählen.
 3. **Route hinzufügen** wählen. Empfängeradresse, Zielordner und Aktionen festlegen. Es gibt keine vorinstallierten Empfänger. Die Adressen der folgenden Tabelle sind Beispiele.
 4. **SMTP-Empfang aktivieren** einschalten und **Mail-Einstellungen übernehmen** anklicken. Diese Schaltfläche speichert die Mail-Konfiguration separat und sofort. Der Status muss „aktiv“ anzeigen.
 5. Zum Abschalten den Schalter ausschalten und erneut **Mail-Einstellungen übernehmen** anklicken. Bereits gespeicherte Nachrichten bleiben erhalten. Ein Wechsel in die Demo oder das Schließen des Browsers beendet den Empfänger im laufenden Backend nicht.
@@ -269,7 +311,7 @@ Der tatsächliche SMTP-Empfänger (`RCPT TO`) bestimmt die Route. Die Kopfzeilen
 
 Das leere POP3-Postfach ist eine optionale Einrichtungshilfe. Weder SMTP noch POP3 benötigen ein externes Konto. POP3 hat keinen Zugriff auf die empfangenen Nachrichten. Auch nach erfolgreicher Zustellung meldet es immer null Nachrichten. Nur der SMTP-Empfänger stößt die Verarbeitung an.
 
-1. Im Assistenten unter **Einstellungen → Lokaler Mail-Empfang** SMTP und eine Route wie `analyse@localhost` einrichten. Für den Test „Anhänge speichern“, „Original als EML sichern“ und „In die Ordnersuche aufnehmen“ aktivieren. Zusätzlich **Leeres POP3-Postfach für Apple Mail** einschalten. **Mail-Einstellungen übernehmen** anklicken. Die Anzeige sollte „SMTP aktiv · POP3 aktiv“ melden. Alternativ unter [Dienststatus](http://127.0.0.1:8000/api/mail) die Felder `running` und `popRunning` prüfen.
+1. Im Assistenten unter **Einstellungen → E-Mail-Verarbeitung → Lokaler Mailserver** SMTP und eine Route wie `analyse@localhost` einrichten. Für den Test „Anhänge speichern“, „Original als EML sichern“ und „In die Ordnersuche aufnehmen“ aktivieren. Zusätzlich **Leeres POP3-Postfach für Apple Mail** einschalten. **Mail-Einstellungen übernehmen** anklicken. Die Anzeige sollte „SMTP aktiv · POP3 aktiv“ melden. Alternativ unter [Dienststatus](http://127.0.0.1:8000/api/mail) die Felder `running` und `popRunning` prüfen.
 2. In Apple Mail über **Mail → Account hinzufügen** einen weiteren Mail-Account anlegen. Den bisherigen Account und seinen Ausgangsserver unverändert lassen. Als Namen „Nur lokal“, als Adresse `local@localhost` und als Passwort `local` eintragen. Das sind öffentliche Platzhalter für dieses leere Postfach. Niemals das Passwort eines echten Kontos eingeben.
 3. Bei manueller Konfiguration als Accounttyp **POP** wählen. Falls Mail für die Absenderadresse eine Domain mit Punkt verlangt, eine lokale Testadresse wie `local@assistant.test` als Absender verwenden und den POP-Benutzernamen ausdrücklich auf `local` setzen.
 4. Nur für diesen Account die folgenden Werte verwenden. Unter **Mail → Einstellungen → Accounts → Servereinstellungen** die automatische Verwaltung der Verbindungseinstellungen pro Server ausschalten, damit Port und Authentifizierung bearbeitet werden können.
@@ -291,7 +333,7 @@ Das leere POP3-Postfach ist eine optionale Einrichtungshilfe. Weder SMTP noch PO
 
 ### Gemeinsame E-Mail und Belege
 
-Bei neuen SMTP-Importen mit Anhängen legt der Assistent den Mailtext auch dann einmal im Zustellordner ab, wenn keine separate Textdatei ausgewählt wurde. **Nachricht als Nachricht.txt ablegen** macht die Textdatei sichtbar und erlaubt reine Textnachrichten. Sonst heißt die gemeinsame Datei `.email.txt`. Die Option **Original als EML sichern** bewahrt zusätzlich die unveränderte MIME-Nachricht auf. Frühere Importe werden nicht rückwirkend geändert. Fehlende Mailtexte können durch erneutes Senden importiert werden, dabei entsteht eine neue Zustellung.
+Bei neuen Mail-Importen mit Anhängen legt der Assistent den Mailtext auch dann einmal im Zustellordner ab, wenn keine separate Textdatei ausgewählt wurde. **Nachricht als Nachricht.txt ablegen** macht die Textdatei sichtbar und erlaubt reine Textnachrichten. Sonst heißt die gemeinsame Datei `.email.txt`. Die Option **Original als EML sichern** bewahrt zusätzlich die unveränderte MIME-Nachricht auf. Frühere Importe werden nicht rückwirkend geändert. Fehlende Mailtexte können durch erneutes Senden importiert werden, dabei entsteht eine neue Zustellung.
 
 - Alle Dateien derselben Zustellung teilen sich eine `emailId`. Das Manifest enthält Kopfzeilen, SMTP-Absender, Empfangszeit, Verweise auf den Text und gegebenenfalls das EML-Original. Bei einer einzelnen eingebetteten Originalmail oder erkennbaren deutschen und englischen Weiterleitungsköpfen werden ursprünglicher Absender, Datum und Betreff übernommen, soweit vorhanden. Diese Angaben sind unbestätigt.
 - Bei aktivierter Typbestimmung wird der Nachrichtentext herangezogen, wenn der Anhang selbst keinen Typ erkennen lässt. Ein fest vorgegebener Typ hat Vorrang. Extrahierte Datums- und Betragsmuster aus der E-Mail stehen separat unter `email.fields` im Manifest. Die Felder der Anhänge enthalten nur Angaben aus der jeweiligen Datei.
@@ -312,7 +354,7 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 ### Funktionstest
 
 1. Die Beispielrouten `store@localhost` und `analyse@localhost` wie oben anlegen. Eine Testnachricht mit `tests/manual/ticket.txt` an die Speicherroute senden.
-2. **Lokaler Mail-Empfang → Letzte Eingänge → Aktualisieren** wählen. Den Eintrag aufklappen und den angegebenen Ordner prüfen. Die Datei ist gespeichert und erscheint noch nicht in der Ordnersuche.
+2. **E-Mail-Verarbeitung → Letzte Eingänge → Aktualisieren** wählen. Den Eintrag aufklappen und den angegebenen Ordner prüfen. Die Datei ist gespeichert und erscheint noch nicht in der Ordnersuche.
 3. Dieselbe Datei über die Analyseroute senden. Bei laufendem lokalem Ollama mit Embedding-Modell auf „indexiert“ warten. Die Dateiliste aktualisiert sich innerhalb von etwa zehn Sekunden. Ohne aktiven Direktanhang im Chat „Wie lautet der Buchungscode?“ fragen. Erwartet wird **RS-69317**.
 4. Bei einem Verarbeitungsfehler die Ursache beheben, etwa das lokale Embedding-Modell verfügbar machen. Unter den letzten 20 Eingängen den Eintrag öffnen und **Erneut verarbeiten** wählen. Erneutes Senden erzeugt dagegen eine weitere Zustellung.
 
@@ -328,5 +370,7 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 ### Technische Integration
 
 `backend/smtp_receiver.py` übernimmt den SMTP-Dialog. `backend/pop3.py` beantwortet unabhängig davon POP3-Anfragen mit einem leeren Postfach. `backend/mail_routes.py` prüft die Routen und übersetzt MIME in ein `Intake`. `backend/mail.py` verwaltet Lebenszyklus, Konfiguration und Verarbeitungsaufträge. `backend/workflows.py` nimmt Dateien und Metadaten unabhängig vom Transport entgegen. Weitere Eingänge können dieselben Funktionen `store` und `execute` nutzen. `backend/rag.py` ergänzt den bestehenden Index. Die Oberfläche verwendet `GET` und `PUT /api/mail`, `GET /api/mail/revision` und `POST /api/mail/{id}/retry`.
+
+`backend/mail_protocols.py` kapselt die externen Protokolle, `backend/mail_sync.py` den Abgleich und `backend/credentials.py` den Systemschlüsselbund. `POST /api/mail/test` testet die Verbindung. `DELETE /api/mail/credential` entfernt die gespeicherten Zugangsdaten. Die Tests unter `tests/test_external_mail.py` simulieren das Postfach und den Schlüsselbund. `tests/test_mail_tls.py` verwendet temporäre TLS-Server auf Loopback und bei vorhandenem OpenSSL ein eigenes Testzertifikat.
 
 Die automatischen Tests unter `tests/test_mail.py` verwenden einen temporären lokalen TCP-Port, synthetische Nachrichten und Test-Embeddings. Die Testumgebung muss Loopback-Verbindungen erlauben.
