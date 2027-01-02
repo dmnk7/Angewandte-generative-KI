@@ -125,3 +125,25 @@ test('mail configuration and retry use the backend exclusively', async t => {
     ['/api/mail/delivery/retry', 'POST', undefined],
   ])
 })
+
+test('external account operations keep secrets separate from reusable settings', async t => {
+  const { accountPort, mailRequest, testAccount, forgetCredential } = await import('../src/api/mail.ts')
+  assert.deepEqual(['imap', 'pop3'].flatMap(protocol => ['implicit', 'starttls'].map(tls => accountPort(protocol, tls))),
+    [993, 143, 995, 110])
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, init.method, init.body && JSON.parse(init.body)])
+    return Response.json({ ok: true })
+  })
+  const config = { mode: 'external', handlingEnabled: true }
+  await testAccount(config, 'temporary')
+  await mailRequest(config, undefined, 'replacement')
+  await mailRequest(config)
+  await forgetCredential()
+  assert.deepEqual(calls, [
+    ['/api/mail/test', 'POST', { ...config, password: 'temporary' }],
+    ['/api/mail', 'PUT', { ...config, password: 'replacement' }],
+    ['/api/mail', 'PUT', { mode: 'external', handlingEnabled: true }],
+    ['/api/mail/credential', 'DELETE', undefined],
+  ])
+})

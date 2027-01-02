@@ -15,9 +15,43 @@ export type Workflow = Record<keyof typeof steps, boolean> & {
 }
 
 export type Route = { address: string; workflow: Workflow }
-export type MailConfig = { enabled: boolean; host: string; port: number; popEnabled: boolean; popHost: string; popPort: number; routes: Route[] }
+export type Account = {
+  protocol: 'imap' | 'pop3'
+  host: string
+  port: number
+  tls: 'implicit' | 'starttls'
+  auth: 'password' | 'xoauth2'
+  username: string
+  interval: number
+  folder: string
+  workflow: Workflow
+}
+
+export type MailConfig = {
+  handlingEnabled: boolean
+  mode: 'local' | 'external'
+  account: Account
+  enabled: boolean
+  host: string
+  port: number
+  popEnabled: boolean
+  popHost: string
+  popPort: number
+  routes: Route[]
+}
+
 export type MailStatus = {
   config: MailConfig
+  secureStore: boolean
+  hasCredential: boolean
+  sync?: {
+    state: 'starting' | 'connecting' | 'syncing' | 'ok' | 'error'
+    lastSuccess: string | null
+    lastAttempt: string | null
+    imported: number
+    skipped: number
+    pending: number
+  }
   running: boolean
   popRunning: boolean
   error?: string
@@ -35,11 +69,16 @@ export function newRoute(): Route {
   }
 }
 
-export async function mailRequest(config?: MailConfig, retry?: string): Promise<MailStatus> {
-  const response = await fetch('/api/mail' + (retry ? '/' + retry + '/retry' : ''), {
-    method: config ? 'PUT' : retry ? 'POST' : 'GET',
+export function accountPort(protocol: Account['protocol'], tls: Account['tls']) {
+  if (protocol === 'imap') return tls === 'implicit' ? 993 : 143
+  return tls === 'implicit' ? 995 : 110
+}
+
+async function send<T>(path: string, method: string, config?: MailConfig, password?: string): Promise<T> {
+  const response = await fetch('/api/mail' + path, {
+    method,
     headers: { 'Content-Type': 'application/json' },
-    body: config && JSON.stringify(config),
+    body: config && JSON.stringify(password ? { ...config, password } : config),
     cache: 'no-store',
   })
   const result = await response.json()
@@ -50,4 +89,16 @@ export async function mailRequest(config?: MailConfig, retry?: string): Promise<
       : error || 'Mail-Einstellungen nicht verfügbar.')
   }
   return result
+}
+
+export function mailRequest(config?: MailConfig, retry?: string, password?: string) {
+  return send<MailStatus>(retry ? '/' + retry + '/retry' : '', config ? 'PUT' : retry ? 'POST' : 'GET', config, password)
+}
+
+export function testAccount(config: MailConfig, password?: string) {
+  return send<{ ok: boolean }>('/test', 'POST', config, password)
+}
+
+export function forgetCredential() {
+  return send<MailStatus>('/credential', 'DELETE')
 }
