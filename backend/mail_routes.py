@@ -82,7 +82,7 @@ def forwarded_headers(text):
 
 def parse(raw: bytes, sender: str, recipient: str) -> Intake:
     message = BytesParser(policy=policy.default).parsebytes(raw)
-    metadata = {k: str(message[k])[:1024] for k in ("Subject", "From", "To", "Date", "Message-ID") if message[k]}
+    metadata = {k: str(message[k])[:1024] for k in ("Subject", "From", "To", "Cc", "Date", "Message-ID") if message[k]}
     metadata.update(sender=sender, recipient=recipient)
     bodies, files, forwarded = [], [], []
     for i, part in enumerate(message.walk()):

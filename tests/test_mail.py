@@ -180,6 +180,34 @@ class MailTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OSError):
             await asyncio.open_connection("127.0.0.1", port)
 
+    async def test_independent_restart_and_rollback(self):
+        with socket.socket() as smtp, socket.socket() as pop:
+            smtp.bind(("127.0.0.1", 0))
+            pop.bind(("127.0.0.1", 0))
+            config = dict(self.config, port=smtp.getsockname()[1], popEnabled=True, popPort=pop.getsockname()[1])
+        self.assertEqual((await self.api.put("/api/mail", json=config)).status_code, 200)
+        await self.service.close()
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", config["popPort"]))
+            busy.listen()
+            restarted = mail.MailService()
+            self.addAsyncCleanup(restarted.close)
+            await restarted.start()
+            self.assertTrue(restarted.status()["running"])
+            self.assertIn("POP3", restarted.error)
+            self.assertFalse(restarted.status()["popRunning"])
+            with self.assertRaises(OSError):
+                await restarted.configure(mail_routes.Settings(**config))
+            self.assertTrue(restarted.status()["running"])
+        await restarted.configure(mail_routes.Settings(**config))
+        self.assertTrue(restarted.status()["popRunning"])
+        reader, writer = await asyncio.open_connection("127.0.0.1", config["port"])
+        self.assertTrue((await reader.readline()).startswith(b"220"))
+        await asyncio.wait_for(restarted.configure(mail_routes.Settings()), 3)
+        self.assertEqual(await reader.read(), b"")
+        writer.close()
+        await writer.wait_closed()
+
     async def test_smtp_delivery(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

@@ -29,6 +29,7 @@ class MailService:
 
     async def configure(self, settings, persist=True):
         async with self.lock:
+            failed = []
             old = self.receiver
             new = None
             if settings.enabled:
@@ -36,7 +37,13 @@ class MailService:
                     new = old
                 else:
                     new = Receiver(settings, self.accept)
-                    await new.start()
+                    try:
+                        await new.start()
+                    except OSError:
+                        if persist:
+                            raise
+                        new = None
+                        failed.append("SMTP")
             pop = None
             try:
                 if settings.popEnabled:
@@ -45,7 +52,13 @@ class MailService:
                         pop = self.pop
                     else:
                         pop = EmptyMailbox(*address)
-                        await pop.start()
+                        try:
+                            await pop.start()
+                        except OSError:
+                            if persist:
+                                raise
+                            pop = None
+                            failed.append("POP3")
                 if persist:
                     self.config.parent.mkdir(parents=True, exist_ok=True)
                     workflows.write_json(self.config, settings.model_dump())
@@ -58,7 +71,7 @@ class MailService:
             previous_pop, self.pop = self.pop, pop
             self.settings = settings
             self.receiver = new
-            self.error = None
+            self.error = f"{', '.join(failed)} nicht verfügbar. Port prüfen." if failed else None
             if new:
                 new.settings = settings
             if previous_pop and previous_pop is not pop:
@@ -98,7 +111,9 @@ class MailService:
         self.recent[path.name] = {
             "id": path.name, "recipient": manifest["metadata"].get("recipient"),
             "created": manifest["created"], "status": manifest["status"],
-            "folder": str(path), "files": manifest["files"],
+            "folder": str(path), "files": manifest["files"] + (
+                ["Nachricht.txt"] if manifest.get("email", {}).get("bodyFile") == "Nachricht.txt" else []
+            ),
         }
         while len(self.recent) > 20:
             self.recent.pop(next(iter(self.recent)))

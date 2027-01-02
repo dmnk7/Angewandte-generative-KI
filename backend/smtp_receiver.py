@@ -34,10 +34,10 @@ class Receiver:
     async def close(self):
         if self.server:
             self.server.close()
+            for transport in list(self.sessions):
+                transport.close()
             await self.server.wait_closed()
             self.server = None
-        for transport in list(self.sessions):
-            transport.close()
 
     async def handle_RCPT(self, server, session, envelope, address, rcpt_options):
         if not self.settings.lookup(address):
