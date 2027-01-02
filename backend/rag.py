@@ -205,10 +205,14 @@ def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
         known = {item["path"]: item for item in _catalog["documents"]}
 
     records = []
+    visited = set()
     for root, shown in zip(resolved, display):
         for path in _iter_files(root):
             if path.resolve().is_relative_to((DATA_DIR / "inbox").resolve()):
                 continue
+            if path in visited:
+                continue
+            visited.add(path)
             previous = known.get(str(path))
             if previous and previous.get("imported"):
                 continue

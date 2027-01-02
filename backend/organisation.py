@@ -55,6 +55,14 @@ def _root():
     return root
 
 
+def _check_overlap(root, extra=None):
+    if extra is None:
+        extra = (Path(folder).expanduser().resolve() for folder in rag._catalog["folders"][1:])
+    for folder in extra:
+        if folder.is_relative_to(root) or root.is_relative_to(folder):
+            raise Conflict("Hauptordner und weitere Indexordner dürfen sich nicht überschneiden.")
+
+
 def check_index_roots(roots):
     state = _read("state")
     if _read("pending"):
@@ -62,6 +70,7 @@ def check_index_roots(roots):
     if state.get("active"):
         root = _root()
         _verify_root(root, state)
+        _check_overlap(root, roots[1:])
         files, dirs = _tree(root)
         _verify_documents(state, files)
         _check_mail(root, dirs)
@@ -186,6 +195,8 @@ def _plan(action, model="", automatic=False, only=None, fresh=None):
     state = _read("state")
     root = _root()
     active = state.get("active", False)
+    if action == "organise":
+        _check_overlap(root)
     if active != (action != "organise"):
         raise Conflict("Der Organisationsstatus hat sich geändert.")
     if _read("pending"):
@@ -370,6 +381,8 @@ def confirm(token):
                 raise Conflict("Vorschau nicht mehr gültig.")
             root = _root()
             _verify_root(root, plan)
+            if plan["action"] == "organise":
+                _check_overlap(root)
             if _revision(root) != plan["revision"]:
                 raise Conflict("Index geändert. Neue Vorschau erstellen.")
             if plan["schema"] and Schema().version != plan["schema"]:

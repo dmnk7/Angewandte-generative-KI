@@ -202,6 +202,17 @@ class OrganisationTests(unittest.TestCase):
             self.apply("rewind")
         self.assertEqual((self.root / "New Documents/keep.txt").read_bytes(), b"Keep this")
 
+    def test_overlapping_index_roots(self):
+        folders = [str(self.root), str(self.file.parent)]
+        rag.build_index(folders, 400, "test")
+        with self.assertRaisesRegex(org.Conflict, "überschneiden"):
+            self.apply()
+        self.assertTrue(self.file.is_file())
+        rag.build_index(folders[:1], 400, "test")
+        self.apply()
+        with self.assertRaisesRegex(org.Conflict, "überschneiden"):
+            rag.build_index([str(self.root), str(self.dest)], 400, "test")
+
     def test_schema_validation(self):
         schema = Schema()
         self.assertEqual(schema.resolve("insurance"), schema.fallback)
