@@ -99,7 +99,7 @@ export function Organisation({ model, refresh }: { model: string; refresh?: () =
               : setAutomatic(e.target.checked)} />
           Neue Dokumente automatisch einordnen
         </label>
-        {status.active && status.automatic && <label className="block rounded-lg border border-line p-2">
+        {status.active && <label className="block rounded-lg border border-line p-2">
           Dauerhaft importieren
           <input className="mt-1 block w-full cursor-pointer text-xs" type="file" accept={uploadFormats}
             onChange={e => {

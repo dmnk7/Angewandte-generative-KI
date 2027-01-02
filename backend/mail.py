@@ -173,6 +173,8 @@ class MailService:
         self.recent[path.name] = {
             "id": path.name, "recipient": manifest["metadata"].get("recipient"),
             "created": manifest["created"], "status": manifest["status"],
+            "linked": {d["file"]: d["documentId"] for d in manifest.get("documents", [])
+                       if "documentId" in d and d["file"] in manifest.get("managed", {}).get("files", {})},
             "folder": str(path), "files": manifest["files"] + (
                 ["Nachricht.txt"] if manifest.get("email", {}).get("bodyFile") == "Nachricht.txt" else []
             ),
@@ -233,10 +235,17 @@ class MailService:
             await asyncio.gather(*self.tasks)
 
     def status(self):
+        recent = []
+        paths = {d["id"]: d["path"] for d in rag._catalog["documents"]}
+        for delivery in reversed(self.recent.values()):
+            item = delivery.copy()
+            linked = item.pop("linked", {})
+            item["files"] = [paths.get(linked.get(name), name) for name in item["files"]]
+            recent.append(item)
         return {"secureStore": self.vault.backend is not None, "hasCredential": bool(self.reference),
                 "sync": self.sync.status if self.sync else None,
                 "config": self.settings, "popRunning": self.pop is not None, "running": self.receiver is not None, "error": self.error,
-                "inbox": str(rag.DATA_DIR / "inbox"), "recent": list(reversed(self.recent.values())),
+                "inbox": str(rag.DATA_DIR / "inbox"), "recent": recent,
                 "revision": self.revision}
 
 

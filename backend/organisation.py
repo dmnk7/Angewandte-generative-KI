@@ -3,13 +3,16 @@ import hashlib
 import json
 import os
 import stat
+import tempfile
 import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from . import rag
+import httpx
+
+from . import ollama, rag
 from .categories import Schema
 
 
@@ -23,7 +26,10 @@ def _file(name):
 
 def _read(name):
     path = _file(name)
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
 
 
 def _write(name, data):
@@ -43,7 +49,7 @@ def _root():
         raise Conflict("Zuerst einen Dokumentordner indexieren.")
     root = rag._resolve_folder(folders[0])
     data = rag.DATA_DIR.resolve()
-    if (root == Path.home() or root == root.parent or data.is_relative_to(root)
+    if (Path.home().is_relative_to(root) or root == root.parent or data.is_relative_to(root)
             or root.is_relative_to(data) or Path(__file__).resolve().is_relative_to(root)):
         raise Conflict("Bitte einen separaten Dokumentordner verwenden.")
     return root
@@ -99,12 +105,14 @@ def _inside(root, relative):
 
 def _tree(root):
     files, dirs = {}, []
+    device = root.stat().st_dev
+
     def visit(folder):
         for path in sorted(folder.iterdir()):
             if path.name.startswith((".", "~$")) or path.name in rag.SKIP_DIRS:
                 continue
             relative = path.relative_to(root).as_posix()
-            if _identity(path)[0] != root.stat().st_dev:
+            if _identity(path)[0] != device:
                 raise Conflict("Anderes Dateisystem: " + relative)
             if path.is_dir():
                 dirs.append(relative)
@@ -154,7 +162,8 @@ def _verify_documents(state, files):
 
 
 def _classify(schema, record, model, email, cache):
-    key = json.dumps([record["path"], record["version"], record.get("emailId"), schema.version, model])
+    key = json.dumps([record["path"], _stamp(Path(record["path"])), record["version"],
+                      record.get("emailId"), schema.version, model])
     if key not in cache:
         choice = schema.classify(record, email, model, rag._base_url)
         cache[key] = schema.resolve(choice)
@@ -163,8 +172,9 @@ def _classify(schema, record, model, email, cache):
 
 
 def _check_mail(root, dirs):
-    if any((root / d / ".processing").is_file() for d in dirs if d.startswith("Import-")):
-        raise Conflict("Mail-Import noch nicht abgeschlossen. Eingang prüfen.")
+    for folder in dirs:
+        if folder.startswith("Import-") and "/" not in folder and (root / folder / ".processing").is_file():
+            raise Conflict("Mail-Import noch nicht abgeschlossen. Eingang prüfen: " + folder)
 
 
 def _revision(root):
@@ -186,8 +196,10 @@ def _plan(action, model="", automatic=False, only=None, fresh=None):
     if active:
         _verify_documents(state, files)
     _check_mail(root, dirs)
-    schema = Schema() if action != "rewind" else None
+    schema = Schema() if action == "organise" or (action == "add" and state["automatic"]) else None
     records = _records()
+    emails = {d["emailId"]: rag._page_text(d["pageText"][0]) for d in records.values()
+              if d.get("email") and d.get("pageText")}
     for path in records:
         if Path(path).is_relative_to(root):
             relative = Path(path).relative_to(root).as_posix()
@@ -213,36 +225,39 @@ def _plan(action, model="", automatic=False, only=None, fresh=None):
             raise Conflict("Abweichende Dokument-ID: " + name)
         if action == "add" and not supported:
             continue
-        if schema and supported and not record:
+        if supported and not record:
+            ollama.check_endpoint(httpx.URL(rag._base_url), True)
+        if action != "rewind" and supported and not record:
             record = rag.read_document(path, root, rag._display_path(root))
             if fresh is not None:
                 fresh[record["id"]] = record
         doc_id = doc_id or (record["id"] if record else "doc-" + uuid4().hex)
-        entry = state["documents"].get(doc_id, dict(original=None if active else name, stamp=stamp))
+        entry = state["documents"].get(doc_id, dict(original=name, inSnapshot=not active, stamp=stamp))
         target = name
         if action == "rewind":
-            target = entry["original"] or "New Documents/" + name
-        elif supported:
-            email = next((rag._page_text(d["pageText"][0]) for d in records.values()
-                          if d.get("email") and d.get("emailId") == record.get("emailId")), "")
+            target = entry["original"] if entry["inSnapshot"] else "New Documents/" + name
+        elif supported and schema:
+            email = emails.get(record.get("emailId"), "")
             category = _classify(schema, record, state["model"], email, cache)
             target = schema.paths[category] + "/" + path.name
             entry.update(categoryId=category, categorySchema=schema.version)
         entry.update(current=target, operation=operation)
         changes[doc_id] = entry
         moves.append(dict(id=doc_id, source=name, target=target, categoryId=entry.get("categoryId"),
-                          original=entry["original"] is not None))
+                          original=entry["inSnapshot"]))
     _validate(root, files, dirs, moves)
     final = set(files) - {m["source"] for m in moves}
     final.update(m["target"] for m in moves)
     required = {d for name in final for d in _parents(name)}
     if action == "rewind":
         required.update(state["originalDirs"])
-        if any(_key(d) in {_key(f) for f in final} for d in state["originalDirs"]):
+        final_files = {_key(f) for f in final}
+        if any(_key(d) in final_files for d in state["originalDirs"]):
             raise Conflict("Datei blockiert die ursprüngliche Ordnerstruktur.")
     if action == "add":
         required.update(set(dirs) - {p for m in moves for p in _parents(m["source"])})
-    return dict(revision=_revision(root), schema=schema.version if schema else None, id=operation, action=action, cycle=state["cycle"], root=str(root), rootId=state["rootId"],
+    return dict(revision=_revision(root), schema=schema.version if schema else None,
+                id=operation, action=action, cycle=state["cycle"], root=str(root), rootId=state["rootId"],
                 model=state["model"], automatic=state["automatic"], originalDirs=state["originalDirs"],
                 created=datetime.now(timezone.utc).isoformat(), files=files, before=dirs,
                 directories=sorted(required), changes=changes, moves=moves)
@@ -284,6 +299,13 @@ def _move(root, move, stamp):
 def _finish(plan, fresh=None):
     root = _root()
     _verify_root(root, plan)
+    # On a retry check every remaining source and completed destination first.
+    for move in plan["moves"]:
+        stamp = plan["files"][move["source"]]
+        paths = {_inside(root, move[field]) for field in ("source", "target")}
+        present = [path for path in paths if os.path.lexists(path)]
+        if not present or any(_stamp(path) != stamp for path in present):
+            raise Conflict("Quelle oder Ziel fehlt oder wurde ersetzt: " + move["source"])
     for move in plan["moves"]:
         _move(root, move, plan["files"][move["source"]])
     for directory in plan["directories"]:
@@ -308,6 +330,7 @@ def _finish(plan, fresh=None):
             record.update(id=key, categoryId=entry.get("categoryId"), categorySchema=entry.get("categorySchema"))
             additions.append(record)
     if additions:
+        ollama.check_endpoint(httpx.URL(rag._base_url), True)
         rag.import_documents(additions, rag._catalog["embeddingModel"], imported=False)
     rag.relocate(root, changes)
     previous = _read("state")
@@ -317,9 +340,25 @@ def _finish(plan, fresh=None):
     state["documents"] = {**(previous["documents"] if plan["action"] == "add" else {}), **changes}
     _write("state", state)
     _file("monitor").unlink(missing_ok=True)
-    _write("history/" + plan["id"], {k: v for k, v in plan.items() if k not in ("files", "before")})
+    omit = {"files", "before"}
+    if plan["action"] == "add":
+        omit.update({"originalDirs", "directories"})
+    _write("history/" + plan["id"], {k: v for k, v in plan.items() if k not in omit})
     _file("preview").unlink(missing_ok=True)
     _file("pending").unlink()
+
+
+def _begin(root, plan):
+    # Fail before committing a journal on filesystems that cannot move without overwrite.
+    if any(m["source"] != m["target"] for m in plan["moves"]):
+        with tempfile.TemporaryDirectory(dir=root, prefix=".link-test-") as tmp:
+            source = Path(tmp) / "probe"
+            source.touch()
+            try:
+                os.link(source, Path(tmp) / "linked")
+            except OSError as exc:
+                raise Conflict("Der Dokumentordner muss Hardlinks unterstützen.") from exc
+    _write("pending", plan)
 
 
 def confirm(token):
@@ -338,7 +377,7 @@ def confirm(token):
             if _tree(root) != (plan["files"], plan["before"]):
                 raise Conflict("Dokumentordner hat sich geändert. Neue Vorschau erstellen.")
             _validate(root, plan["files"], plan["before"], plan["moves"])
-            _write("pending", plan)
+            _begin(root, plan)
         if token != plan["id"]:
             raise Conflict("Anderer Vorgang offen.")
         _finish(plan)
@@ -346,11 +385,17 @@ def confirm(token):
 
 def status():
     state, pending = _read("state"), _read("pending")
+    error = _read("monitor").get("error")
+    try:
+        categories = Schema().data["categories"]
+    except (ValueError, KeyError, TypeError, OSError):
+        # Restoring a saved snapshot must remain possible without the classification schema.
+        categories = []
+        error = "categories.json fehlt oder ist ungültig."
     return dict(active=state.get("active", False), automatic=state.get("automatic", False),
                 root=state.get("root") if state.get("active") else next(iter(rag._catalog["folders"]), ""),
                 model=state.get("model"), last=state.get("last"), count=len(state.get("documents", {})),
-                pending=public(pending) if pending else None, categories=Schema().data["categories"],
-                error=_read("monitor").get("error"))
+                pending=public(pending) if pending else None, categories=categories, error=error)
 
 
 def automatic(enabled):
@@ -363,9 +408,9 @@ def automatic(enabled):
         _file("preview").unlink(missing_ok=True)
 
 
-def intake_root():
+def intake_root(*, manual=False):
     state = _read("state")
-    if state.get("active") and state["automatic"] and not _read("pending"):
+    if state.get("active") and (manual or state["automatic"]) and not _read("pending"):
         root = _root()
         _verify_root(root, state)
         return root
@@ -373,30 +418,29 @@ def intake_root():
 
 def upload(name, data):
     with rag._index_lock:
-        root = intake_root()
+        root = intake_root(manual=True)
         if not root:
-            raise Conflict("Bitte zuerst die Automatik aktivieren.")
+            raise Conflict("Zuerst die Organisation abschließen.")
+        _verify_documents(_read("state"), _tree(root)[0])
         if (not name or name.startswith((".", "~$")) or "/" in name or
                 Path(name).suffix.lower() not in rag.KIND_BY_SUFFIX or len(data) > rag.MAX_FILE_BYTES):
             raise Conflict("Dateiname, Dateiformat oder Größe ungültig.")
         dest = _inside(root, name)
         if os.path.lexists(dest):
             raise Conflict("Datei bereits vorhanden.")
-        import tempfile
-        with tempfile.NamedTemporaryFile(dir=root, prefix=".upload-", delete=False) as handle:
-            stage = Path(handle.name)
-            try:
-                handle.write(data)
-                handle.close()
-                os.link(stage, dest)
-            finally:
-                stage.unlink(missing_ok=True)
-        scan({name})
+        with tempfile.TemporaryDirectory(dir=root, prefix=".upload-") as tmp:
+            stage = Path(tmp) / "file"
+            stage.write_bytes(data)
+            os.link(stage, dest)
+        try:
+            scan({name}, manual=True)
+        except Exception as exc:
+            raise Conflict(f"Datei gespeichert. Ablage prüfen: {name} ({exc})") from exc
 
 
-def scan(only=None):
+def scan(only=None, *, manual=False):
     with rag._index_lock:
-        root = intake_root()
+        root = intake_root(manual=manual)
         if not root:
             return
         state = _read("state")
@@ -411,7 +455,7 @@ def scan(only=None):
             plan = _plan("add", only=new, fresh=fresh)
             if _tree(root) != (plan["files"], plan["before"]):
                 raise Conflict("Dokumentordner hat sich während der Verarbeitung geändert.")
-            _write("pending", plan)
+            _begin(root, plan)
             _finish(plan, fresh)
 
 
