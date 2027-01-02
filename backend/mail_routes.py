@@ -20,9 +20,12 @@ class Settings(BaseModel):
     enabled: bool = False
     host: str = "127.0.0.1"
     port: int = Field(1025, ge=1, le=65535)
+    popEnabled: bool = False
+    popHost: str = "127.0.0.1"
+    popPort: int = Field(1110, ge=1, le=65535)
     routes: list[Route] = Field(default_factory=list, max_length=100)
 
-    @field_validator("host")
+    @field_validator("host", "popHost")
     @classmethod
     def loopback(cls, host):
         if host == "localhost":
@@ -34,6 +37,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def unique_routes(self):
+        if self.enabled and self.popEnabled and (self.host, self.port) == (self.popHost, self.popPort):
+            raise ValueError("SMTP und POP3 benötigen unterschiedliche Ports.")
         if self.enabled and not self.routes:
             raise ValueError("Zum Aktivieren mindestens eine Route anlegen.")
         if len({r.address.lower() for r in self.routes}) != len(self.routes):

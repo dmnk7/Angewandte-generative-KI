@@ -15,10 +15,11 @@ export type Workflow = Record<keyof typeof steps, boolean> & {
 }
 
 export type Route = { address: string; workflow: Workflow }
-export type MailConfig = { enabled: boolean; host: string; port: number; routes: Route[] }
+export type MailConfig = { enabled: boolean; host: string; port: number; popEnabled: boolean; popHost: string; popPort: number; routes: Route[] }
 export type MailStatus = {
   config: MailConfig
   running: boolean
+  popRunning: boolean
   error?: string
   inbox: string
   recent: { id: string; folder: string; created: string; recipient: string; files: string[]; status: string }[]

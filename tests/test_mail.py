@@ -1,5 +1,6 @@
 import asyncio
 import json
+import poplib
 import smtplib
 import socket
 import tempfile
@@ -66,6 +67,53 @@ class MailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.status()["recent"][0]["status"], "indexiert")
         self.assertEqual((await self.api.post(url)).status_code, 409)
         self.assertEqual(len(rag.list_documents()), 2)
+
+    async def test_empty_pop_account(self):
+        for invalid in ({"popHost": "0.0.0.0"}, {"popPort": 0}, {**self.config, "popEnabled": True, "popPort": 1025}):
+            self.assertEqual((await self.api.put("/api/mail", json=invalid)).status_code, 422)
+        self.assertEqual(self.service.settings.popPort, 1110)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        config = dict(popEnabled=True, popPort=port)
+        response = await self.api.put("/api/mail", json=config)
+        self.assertTrue(response.json()["popRunning"])
+        self.assertFalse(response.json()["running"])
+
+        def poll():
+            client = poplib.POP3("127.0.0.1", port, timeout=4)
+            try:
+                self.assertIn("USER", client.capa())
+                with self.assertRaises(poplib.error_proto):
+                    client.stat()
+                client.user("local")
+                with self.assertRaises(poplib.error_proto):
+                    client.pass_("wrong")
+                client.user("local@localhost")
+                client.pass_("local")
+                self.assertEqual(client.stat(), (0, 0))
+                self.assertEqual(client.list()[1], [])
+                self.assertEqual(client.uidl()[1], [])
+                for operation in (client.retr, client.dele, client.list, client.uidl):
+                    with self.assertRaises(poplib.error_proto):
+                        operation(1)
+                client.noop()
+                client.rset()
+            finally:
+                client.quit()
+
+        await asyncio.to_thread(poll)
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await reader.readline()
+        writer.write(b"AUTH PLAIN AGxvY2FsAGxvY2Fs\r\nSTAT\r\n")
+        self.assertTrue((await reader.readline()).startswith(b"+OK"))
+        self.assertEqual(await reader.readline(), b"+OK 0 0\r\n")
+        await self.api.put("/api/mail", json={})
+        self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+        writer.close()
+        await writer.wait_closed()
+        with self.assertRaises(OSError):
+            await asyncio.open_connection("127.0.0.1", port)
 
     async def test_smtp_delivery(self):
         with socket.socket() as sock:

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from . import rag, workflows
 from .mail_routes import Settings
 from .smtp_receiver import Receiver
+from .pop3 import EmptyMailbox
 
 router = APIRouter(prefix="/api/mail")
 
@@ -18,6 +19,7 @@ class MailService:
         self.config = rag.DATA_DIR / "mail.json"
         self.settings = Settings()
         self.receiver = None
+        self.pop = None
         self.error = None
         self.lock = asyncio.Lock()
         self.worker = asyncio.Lock()
@@ -35,19 +37,32 @@ class MailService:
                 else:
                     new = Receiver(settings, self.accept)
                     await new.start()
+            pop = None
             try:
+                if settings.popEnabled:
+                    address = settings.popHost, settings.popPort
+                    if self.pop and self.pop.address == address:
+                        pop = self.pop
+                    else:
+                        pop = EmptyMailbox(*address)
+                        await pop.start()
                 if persist:
                     self.config.parent.mkdir(parents=True, exist_ok=True)
                     workflows.write_json(self.config, settings.model_dump())
             except OSError:
+                if pop and pop.server and pop is not self.pop:
+                    await pop.close()
                 if new and new is not old:
                     await new.close()
                 raise
+            previous_pop, self.pop = self.pop, pop
             self.settings = settings
             self.receiver = new
             self.error = None
             if new:
                 new.settings = settings
+            if previous_pop and previous_pop is not pop:
+                await previous_pop.close()
             if old and old is not new:
                 await old.close()
 
@@ -57,7 +72,7 @@ class MailService:
                 self.settings = Settings.model_validate_json(self.config.read_bytes())
                 await self.configure(self.settings, persist=False)
             except (OSError, ValueError):
-                self.error = "SMTP konnte nicht starten. Einstellungen und Port prüfen."
+                self.error = "Mail-Dienste konnten nicht starten. Einstellungen und Port prüfen."
         for path, manifest in await asyncio.to_thread(self.load_deliveries):
             self.remember(path, manifest)
             if manifest["status"] == "wartet":
@@ -130,13 +145,15 @@ class MailService:
             self.remember(path, manifest)
 
     async def close(self):
+        if self.pop:
+            await self.pop.close()
         if self.receiver:
             await self.receiver.close()
         if self.tasks:
             await asyncio.gather(*self.tasks)
 
     def status(self):
-        return {"config": self.settings, "running": self.receiver is not None, "error": self.error,
+        return {"config": self.settings, "popRunning": self.pop is not None, "running": self.receiver is not None, "error": self.error,
                 "inbox": str(rag.DATA_DIR / "inbox"), "recent": list(reversed(self.recent.values())),
                 "revision": self.revision}
 
@@ -163,7 +180,7 @@ async def configure(request: Request, settings: Settings):
     try:
         await service.configure(settings)
     except OSError as exc:
-        raise HTTPException(409, "SMTP-Port belegt oder Einstellungen nicht schreibbar.") from exc
+        raise HTTPException(409, "SMTP- oder POP3-Port belegt oder Einstellungen nicht schreibbar.") from exc
     return service.status()
 
 

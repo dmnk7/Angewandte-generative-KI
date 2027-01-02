@@ -48,7 +48,8 @@ export function MailSettings() {
   return (
     <details className="rounded-xl border border-line bg-canvas p-3 text-xs text-ink">
       <summary className="cursor-pointer font-medium">
-        Lokaler Mail-Empfang · {status.running ? 'aktiv' : status.error ? 'Startfehler' : 'aus'}
+        Lokaler Mail-Empfang · {status.error ? 'Startfehler' : status.running ? 'SMTP aktiv' : 'SMTP aus'}
+        {status.popRunning && ' · POP3 aktiv'}
       </summary>
       <fieldset onChange={() => setNotice('')} disabled={busy} className="mt-3 min-w-0 space-y-3">
         <label className="flex items-center justify-between">
@@ -65,6 +66,23 @@ export function MailSettings() {
               onChange={e => setConfig({ ...config, port: Number(e.target.value) })} />
           </label>
         </div>
+        <label className="flex items-center justify-between">
+          Leeres POP3-Postfach für Apple Mail
+          <input type="checkbox" role="switch" checked={config.popEnabled}
+            onChange={e => setConfig({ ...config, popEnabled: e.target.checked })} />
+        </label>
+        {config.popEnabled && (
+          <div className="grid grid-cols-3 gap-2">
+            <label className="col-span-2">POP3-Host (nur lokal)
+              <input className={field} value={config.popHost} onChange={e => setConfig({ ...config, popHost: e.target.value })} />
+            </label>
+            <label>POP3-Port
+              <input className={field} type="number" min={1} max={65535} value={config.popPort || ''}
+                onChange={e => setConfig({ ...config, popPort: Number(e.target.value) })} />
+            </label>
+            <p className="col-span-3 text-ink-muted">Nur für ein separates lokales Konto. Benutzer local@localhost, Passwort local. Keine echten Zugangsdaten eingeben.</p>
+          </div>
+        )}
         <p className="break-all text-ink-muted">Posteingang · {status.inbox}</p>
         {config.routes.map((route, i) => {
           const w = route.workflow
