@@ -1,3 +1,4 @@
+import { Organisation } from './Organisation'
 import { uploadFormats } from '../lib/formats'
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -27,6 +28,8 @@ interface DocumentsPanelProps {
   onApplyAll: () => void
   onUpload: (file: File) => void
   onToast: (title: string, description?: string) => void
+  model?: string
+  refresh?: () => Promise<void>
   directUpload?: boolean
 }
 
@@ -47,7 +50,7 @@ export function DocumentsPanel({
   onApplyAll,
   onUpload,
   onToast,
-  directUpload = false,
+  model = '', refresh, directUpload = false,
 }: DocumentsPanelProps) {
   const [query, setQuery] = useState('')
   const [folderFilter, setFolderFilter] = useState<string>(ALL_FOLDERS)
@@ -99,7 +102,7 @@ export function DocumentsPanel({
           </Badge>
         </TabButton>
         <TabButton active={activeTab === 'suggestions'} onClick={() => onTabChange('suggestions')}>
-          Vorschläge
+          {directUpload ? 'Organisation' : 'Vorschläge'}
           {suggestions.length > 0 ? (
             <Badge tone="accent" className="ml-1 px-1">
               {suggestions.length}
@@ -195,7 +198,7 @@ export function DocumentsPanel({
             </div>
           </>
         )
-      ) : (
+      ) : directUpload ? <Organisation model={model} refresh={refresh} /> : (
         <ReviewQueue
           suggestions={suggestions}
           documents={documents}

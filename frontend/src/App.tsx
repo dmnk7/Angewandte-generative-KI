@@ -125,16 +125,17 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   useEffect(() => {
     if (demo) return
     const controller = new AbortController()
-    let revision = 0
+    let revision = ''
     async function checkInbox() {
       try {
         const response = await fetch('/api/mail/revision', { signal: controller.signal, cache: 'no-store' })
         if (!response.ok) return
         const data = await response.json()
-        if (revision !== data.revision) {
+        const current = JSON.stringify([data.revision, data.organisation])
+        if (revision !== current) {
           const items = await listDocuments(controller.signal)
           setIndexed(items)
-          revision = data.revision
+          revision = current
         }
       } catch {
         // A backend restart is temporary. Keep the current document list until the next check.
@@ -321,7 +322,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
 
   async function handleSort() {
     if (!demo) {
-      pushToast({ title: 'Dokumentfunktionen sind derzeit nur im Demo-Modus verfügbar.' })
+      setActiveTab('suggestions')
       return
     }
     if (isSorting) {
@@ -722,6 +723,8 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
               busySuggestionId={busySuggestionId}
               isSorting={isSorting}
               directUpload={!demo}
+              model={settings.model}
+              refresh={async () => setIndexed(await listDocuments(new AbortController().signal))}
               onTabChange={setActiveTab}
               onOpenDocument={(target) => {
                 setActiveTab('files')

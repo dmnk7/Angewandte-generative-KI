@@ -83,7 +83,7 @@ function localFolderPicker(): Plugin {
 export default defineConfig({
   plugins: [localFolderPicker(), react(), tailwindcss()],
   server: {
-    proxy: { '^/api/(models|chat|documents|index|mail)': 'http://127.0.0.1:8000' },
+    proxy: { '^/api/(models|chat|documents|index|mail|organisation)': 'http://127.0.0.1:8000' },
     port: 5173,
     strictPort: true,
     host: '127.0.0.1',
