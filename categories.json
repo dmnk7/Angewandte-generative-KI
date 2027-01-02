@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "fallback_category_id": "unassigned",
+  "rules": {
+    "assignment_strategy": "prefer_subject_over_document_type",
+    "assign_to_leaf_categories_only": true,
+    "create_directories_on_demand": true
+  },
+  "categories": [
+    {
+      "id": "personal",
+      "name": "Persönliches",
+      "children": [
+        {"id": "personal.identity_documents", "name": "Ausweisdokumente"},
+        {"id": "personal.certificates", "name": "Urkunden"},
+        {"id": "personal.confirmations", "name": "Bescheinigungen"}
+      ]
+    },
+    {
+      "id": "finance",
+      "name": "Finanzen",
+      "children": [
+        {"id": "finance.bank_accounts", "name": "Bankkonten"},
+        {"id": "finance.loans", "name": "Kredite"},
+        {"id": "finance.investments", "name": "Geldanlagen"},
+        {"id": "finance.taxes", "name": "Steuern"}
+      ]
+    },
+    {
+      "id": "insurance",
+      "name": "Versicherungen",
+      "children": [
+        {"id": "insurance.health", "name": "Krankenversicherung"},
+        {"id": "insurance.liability", "name": "Haftpflichtversicherung"},
+        {"id": "insurance.household", "name": "Hausratversicherung"},
+        {"id": "insurance.vehicle", "name": "Fahrzeugversicherung"},
+        {"id": "insurance.occupational_disability", "name": "Berufsunfähigkeitsversicherung"},
+        {"id": "insurance.retirement", "name": "Altersvorsorge"},
+        {"id": "insurance.other", "name": "Sonstige Versicherungen"}
+      ]
+    },
+    {
+      "id": "health",
+      "name": "Gesundheit",
+      "children": [
+        {"id": "health.medical_reports", "name": "Arztberichte"},
+        {"id": "health.lab_results", "name": "Laborbefunde"},
+        {"id": "health.prescriptions", "name": "Rezepte und Verordnungen"},
+        {"id": "health.invoices", "name": "Rechnungen"}
+      ]
+    },
+    {
+      "id": "housing",
+      "name": "Wohnen und Immobilien",
+      "children": [
+        {"id": "housing.rental_agreements", "name": "Mietverträge"},
+        {"id": "housing.property", "name": "Eigentum"},
+        {"id": "housing.service_charges", "name": "Nebenkosten"},
+        {"id": "housing.utilities", "name": "Energie und Wasser"},
+        {"id": "housing.maintenance", "name": "Instandhaltung"}
+      ]
+    },
+    {
+      "id": "vehicles",
+      "name": "Fahrzeuge",
+      "children": [
+        {"id": "vehicles.driving_licence", "name": "Führerschein"},
+        {"id": "vehicles.vehicle_documents", "name": "Fahrzeugdokumente"},
+        {"id": "vehicles.purchase_and_leasing", "name": "Kauf und Leasing"},
+        {"id": "vehicles.maintenance", "name": "Wartung und Reparaturen"},
+        {"id": "vehicles.inspections", "name": "Prüfberichte"}
+      ]
+    },
+    {
+      "id": "employment",
+      "name": "Beruf",
+      "children": [
+        {"id": "employment.applications", "name": "Bewerbungen"},
+        {"id": "employment.employment_contracts", "name": "Arbeitsverträge"},
+        {"id": "employment.payslips", "name": "Gehaltsabrechnungen"},
+        {"id": "employment.references", "name": "Arbeitszeugnisse"},
+        {"id": "employment.confirmations", "name": "Bescheinigungen"}
+      ]
+    },
+    {
+      "id": "education",
+      "name": "Bildung",
+      "children": [
+        {"id": "education.school", "name": "Schule"},
+        {"id": "education.vocational_training", "name": "Ausbildung"},
+        {"id": "education.higher_education", "name": "Studium"},
+        {"id": "education.continuing_education", "name": "Weiterbildungen"}
+      ]
+    },
+    {
+      "id": "self_employment",
+      "name": "Selbstständigkeit",
+      "children": [
+        {"id": "self_employment.registration", "name": "Gewerbe und Anmeldung"},
+        {"id": "self_employment.outgoing_invoices", "name": "Ausgangsrechnungen"},
+        {"id": "self_employment.incoming_invoices", "name": "Eingangsrechnungen"},
+        {"id": "self_employment.contracts", "name": "Verträge"},
+        {"id": "self_employment.accounting_and_taxes", "name": "Buchhaltung und Steuern"}
+      ]
+    },
+    {
+      "id": "government_and_law",
+      "name": "Behörden und Recht",
+      "children": [
+        {"id": "government_and_law.correspondence", "name": "Behördenkorrespondenz"},
+        {"id": "government_and_law.social_benefits", "name": "Sozialleistungen"},
+        {"id": "government_and_law.legal_matters", "name": "Rechtliche Angelegenheiten"}
+      ]
+    },
+    {
+      "id": "telecommunications",
+      "name": "Telekommunikation",
+      "children": [
+        {"id": "telecommunications.mobile", "name": "Mobilfunk"},
+        {"id": "telecommunications.internet", "name": "Internet"},
+        {"id": "telecommunications.hosting_and_domains", "name": "Hosting und Domains"}
+      ]
+    },
+    {
+      "id": "purchases_and_services",
+      "name": "Einkäufe und Dienstleistungen",
+      "children": [
+        {"id": "purchases_and_services.invoices", "name": "Rechnungen"},
+        {"id": "purchases_and_services.orders", "name": "Bestellungen"},
+        {"id": "purchases_and_services.warranties", "name": "Garantien"},
+        {"id": "purchases_and_services.manuals", "name": "Bedienungsanleitungen"}
+      ]
+    },
+    {
+      "id": "travel_and_leisure",
+      "name": "Reisen und Freizeit",
+      "children": [
+        {"id": "travel_and_leisure.bookings", "name": "Buchungen"},
+        {"id": "travel_and_leisure.memberships", "name": "Mitgliedschaften"},
+        {"id": "travel_and_leisure.subscriptions", "name": "Abonnements"}
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Sonstiges"
+    },
+    {
+      "id": "unassigned",
+      "name": "Nicht zugeordnet"
+    }
+  ]
+}

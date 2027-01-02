@@ -1,7 +1,7 @@
 """Lokale RAG-Pipeline: Ordner einlesen, vektorisieren, Passagen finden."""
 from __future__ import annotations
 
-import hashlib
+from uuid import uuid4
 import json
 import os
 import re
@@ -54,7 +54,7 @@ QUESTION_TEMPLATE = (
 )
 
 _lock = threading.Lock()
-_index_lock = threading.Lock()
+_index_lock = threading.RLock()
 _catalog: dict = {"folders": [], "documents": [], "chunks": 0, "embeddingModel": None, "chunkSize": 800}
 _store: Chroma | None = None
 _keywords: hybrid.KeywordIndex | None = None
@@ -168,7 +168,7 @@ def _chunks(records, chunk_size):
     return chunks, ids
 
 
-def import_documents(records, embedding_model):
+def import_documents(records, embedding_model, *, imported=True):
     """Erweitert den Index ohne die bestehenden Ordner neu einzulesen."""
     global _store, _catalog
     with _index_lock:
@@ -177,15 +177,16 @@ def import_documents(records, embedding_model):
             model = _catalog.get("embeddingModel") or embedding_model
             if model != embedding_model and _embeddings is None:
                 raise IndexProblem("Anderes Embedding-Modell im Index.")
-            additions = [dict(record, imported=True) for record in records if record["id"] not in known]
+            additions = [dict(record, imported=imported) for record in records if record["id"] not in known]
             if not additions:
                 return
             chunks, ids = _chunks(additions, _catalog["chunkSize"])
-            if not chunks:
+            if not chunks and imported and not any(r.get("emailId") for r in additions):
                 raise IndexProblem("Keine lesbaren Dokumente.")
             if _store is None:
                 _store = _open_store(_embeddings or OllamaEmbeddings(model=model, base_url=_base_url))
-            _store.add_documents(documents=chunks, ids=ids)
+            if chunks:
+                _store.add_documents(documents=chunks, ids=ids)
             updated = {**_catalog, "documents": _catalog["documents"] + additions,
                        "chunks": _catalog["chunks"] + len(chunks), "embeddingModel": model}
             _write_catalog(updated)
@@ -196,6 +197,8 @@ def import_documents(records, embedding_model):
 def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
     global _catalog, _store
     resolved = [_resolve_folder(folder) for folder in folders]
+    from . import organisation
+    organisation.check_index_roots(resolved)
     display = [_display_path(path) for path in resolved]
     embeddings = _embeddings or OllamaEmbeddings(model=embedding_model, base_url=_base_url)
     with _lock:
@@ -206,7 +209,10 @@ def _build_index(folders: list[str], chunk_size: int, embedding_model: str):
         for path in _iter_files(root):
             if path.resolve().is_relative_to((DATA_DIR / "inbox").resolve()):
                 continue
-            records.append(read_document(path, root, shown, known.get(str(path))))
+            previous = known.get(str(path))
+            if previous and previous.get("imported"):
+                continue
+            records.append(read_document(path, root, shown, previous))
     # Workflow-Importe sind unabhängig von der aktuellen Ordnerauswahl.
     records.extend(item.copy() for item in known.values() if item.get("imported") and Path(item["path"]).is_file())
     chunks, ids = _chunks(records, chunk_size)
@@ -499,6 +505,8 @@ def _public_document(item: dict, include_pages: bool):
         "pageText": item.get("pageText") or [] if include_pages else [],
         "fileUrl": f"/api/documents/{item['id']}/file",
     }
+    if item.get("categoryId"):
+        payload["categoryId"] = item["categoryId"]
     if item.get("emailId"):
         payload["emailId"] = item["emailId"]
     if item.get("email"):
@@ -554,7 +562,7 @@ def _iter_files(root: Path):
 
 
 def file_identity(path: Path, folder: str):
-    return {"id": "doc-" + hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:12],
+    return {"id": "doc-" + uuid4().hex,
             "name": path.name, "path": str(path), "folder": folder}
 
 
@@ -575,6 +583,14 @@ def read_document(path: Path, root: Path, shown_root: str, known: dict | None = 
         "pageText": [],
         "version": [READER_VERSION, stat.st_mtime_ns, stat.st_size],
     }
+    if known:
+        for key in ("id", "emailId", "tags"):
+            if key in known:
+                record[key] = known[key]
+        if known.get("version") == record["version"]:
+            for key in ("categoryId", "categorySchema"):
+                if key in known:
+                    record[key] = known[key]
     if stat.st_size > MAX_FILE_BYTES:
         record["status"] = "excluded"
         record["excerpt"] = "Die Datei ist zu groß für den Index."
@@ -620,3 +636,32 @@ def debug_inventory():
         ]
     finally:
         _lock.release()
+
+def relocate(root, changes):
+    """Update paths in the catalog and Chroma without sending content to an embedding model."""
+    global _store, _catalog
+    with _index_lock, _lock:
+        records = []
+        for old in _catalog["documents"]:
+            change = changes.get(old["id"])
+            if not change:
+                records.append(old)
+                continue
+            target = root / change["current"]
+            record = dict(old, path=str(target), folder=_display_path(target.parent),
+                          categoryId=change.get("categoryId"), categorySchema=change.get("categorySchema"))
+            if old["path"] != str(target) and old.get("chunks"):
+                if _store is None:
+                    _store = _open_store(_embeddings or OllamaEmbeddings(
+                        model=_catalog["embeddingModel"], base_url=_base_url))
+                ids = _store.get(where={"docId": old["id"]}, include=[])["ids"]
+                if len(ids) != old["chunks"]:
+                    raise IndexProblem("Index unvollständig: " + old["name"])
+                for start in range(0, len(ids), 500):
+                    batch = ids[start:start + 500]
+                    _store._collection.update(ids=batch, metadatas=[
+                        {"source": str(target), "folder": record["folder"]} for _ in batch])
+            records.append(record)
+        updated = {**_catalog, "documents": records}
+        _write_catalog(updated)
+        _catalog = updated
