@@ -429,24 +429,34 @@ def intake_root(*, manual=False):
         return root
 
 
-def upload(name, data):
+def upload(name, data, expected_folder=None):
     with rag._index_lock:
-        root = intake_root(manual=True)
-        if not root:
+        state = _read("state")
+        if _read("pending"):
             raise Conflict("Zuerst die Organisation abschließen.")
-        _verify_documents(_read("state"), _tree(root)[0])
+        root = _root()
+        if expected_folder is not None and expected_folder != rag._catalog["folders"][0]:
+            raise Conflict("Dokumentordner hat sich geändert. Bitte erneut auswählen.")
+        if state.get("active"):
+            _verify_root(root, state)
+            _verify_documents(state, _tree(root)[0])
+        ollama.check_endpoint(httpx.URL(rag._base_url), True)
         if (not name or name.startswith((".", "~$")) or "/" in name or
                 Path(name).suffix.lower() not in rag.KIND_BY_SUFFIX or len(data) > rag.MAX_FILE_BYTES):
             raise Conflict("Dateiname, Dateiformat oder Größe ungültig.")
         dest = _inside(root, name)
-        if os.path.lexists(dest):
-            raise Conflict("Datei bereits vorhanden.")
+        if os.path.lexists(dest) or str(dest) in _records():
+            raise Conflict("Datei bereits vorhanden oder im Index erfasst.")
         with tempfile.TemporaryDirectory(dir=root, prefix=".upload-") as tmp:
             stage = Path(tmp) / "file"
             stage.write_bytes(data)
             os.link(stage, dest)
         try:
-            scan({name}, manual=True)
+            if state.get("active"):
+                scan({name}, manual=True)
+            else:
+                record = rag.read_document(dest, root, rag._display_path(root))
+                rag.import_documents([record], rag._catalog["embeddingModel"], imported=False)
         except Exception as exc:
             raise Conflict(f"Datei gespeichert. Ablage prüfen: {name} ({exc})") from exc
 

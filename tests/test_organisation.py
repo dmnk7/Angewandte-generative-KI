@@ -30,6 +30,30 @@ class OrganisationTests(unittest.TestCase):
         plan = org.preview(action, "test", True)
         org.confirm(plan["id"])
 
+    def test_chat_save_before_organisation(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        client = TestClient(app)
+        url = "/api/organisation/import"
+        files = {"file": ("chat.txt", b"Chat document", "text/plain")}
+        headers = {"X-Import": "permanent"}
+        target = self.root / "chat.txt"
+        self.assertEqual(client.post(url, files=files, headers=headers,
+                                     data={"expectedFolder": "stale"}).status_code, 409)
+        self.assertFalse(target.exists())
+        result = client.post(url, files=files, headers=headers,
+                             data={"expectedFolder": rag._catalog["folders"][0]})
+        self.assertEqual(result.status_code, 200)
+        self.assertFalse(result.json()["active"])
+        self.assertEqual(target.read_bytes(), b"Chat document")
+        self.assertEqual(len(rag.list_documents()), 2)
+        self.assertEqual(client.post(url, files=files, headers=headers).status_code, 409)
+        self.assertEqual(self.ask.call_count, 0)
+        self.apply()
+        self.apply("rewind")
+        self.assertTrue(target.is_file())
+
     def test_roundtrip(self):
         key = self.doc["id"]
         before = rag._store.get(include=["embeddings"])

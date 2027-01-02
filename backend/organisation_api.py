@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from . import mail, organisation as org, rag
@@ -91,6 +91,6 @@ def automatic(body: Toggle):
 
 
 @router.post("/import")
-def upload(file: UploadFile, x_import: Literal["permanent"] = Header()):
-    run(org.upload, file.filename, file.file.read(rag.MAX_FILE_BYTES + 1))
+def upload(file: UploadFile, x_import: Literal["permanent"] = Header(), expectedFolder: str | None = Form(None)):
+    run(org.upload, file.filename, file.file.read(rag.MAX_FILE_BYTES + 1), expectedFolder)
     return status()
