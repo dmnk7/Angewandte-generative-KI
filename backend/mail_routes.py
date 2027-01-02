@@ -1,5 +1,6 @@
 """Envelope routing and MIME conversion. Header recipients never choose a workflow."""
 import re
+from typing import Literal
 from email import policy
 from email.parser import BytesParser
 from ipaddress import ip_address
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from . import office, readers
 from .workflows import Intake, Workflow
+from .mail_protocols import Account
 
 
 class Route(BaseModel):
@@ -18,6 +20,9 @@ class Route(BaseModel):
 
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    handlingEnabled: bool = False
+    mode: Literal["local", "external"] = "local"
+    account: Account = Field(default_factory=Account)
     enabled: bool = False
     host: str = "127.0.0.1"
     port: int = Field(1025, ge=1, le=65535)
@@ -25,6 +30,21 @@ class Settings(BaseModel):
     popHost: str = "127.0.0.1"
     popPort: int = Field(1110, ge=1, le=65535)
     routes: list[Route] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_local(cls, data):
+        if isinstance(data, dict) and "handlingEnabled" not in data:
+            return {**data, "handlingEnabled": bool(data.get("enabled") or data.get("popEnabled"))}
+        return data
+
+    @property
+    def external(self):
+        return self.handlingEnabled and self.mode == "external"
+
+    @property
+    def local(self):
+        return self.handlingEnabled and self.mode == "local"
 
     @field_validator("host", "popHost")
     @classmethod
@@ -38,9 +58,11 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def unique_routes(self):
-        if self.enabled and self.popEnabled and (self.host, self.port) == (self.popHost, self.popPort):
+        if self.external and not (self.account.host and self.account.username):
+            raise ValueError("Server und Benutzername fehlen.")
+        if self.local and self.enabled and self.popEnabled and (self.host, self.port) == (self.popHost, self.popPort):
             raise ValueError("SMTP und POP3 benötigen unterschiedliche Ports.")
-        if self.enabled and not self.routes:
+        if self.local and self.enabled and not self.routes:
             raise ValueError("Zum Aktivieren mindestens eine Route anlegen.")
         if len({r.address.lower() for r in self.routes}) != len(self.routes):
             raise ValueError("Eine Adresse darf nur einmal vorkommen.")

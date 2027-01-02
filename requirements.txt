@@ -26,3 +26,6 @@ openpyxl>=3.1,<4
 
 # Optionaler lokaler SMTP-Empfang
 aiosmtpd>=1.4.6,<2
+
+# Native credential store for optional external mail accounts
+keyring>=25,<27
