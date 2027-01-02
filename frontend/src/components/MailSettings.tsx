@@ -30,7 +30,7 @@ function WorkflowFields({ w, edit }: { w: Workflow; edit: (changes: Partial<Work
 
 const stateLabel = {
   starting: 'Wird gestartet', connecting: 'Verbindungsaufbau', syncing: 'Synchronisierung läuft',
-  ok: 'Synchronisiert', error: 'Abgleich fehlgeschlagen. Verbindung, Anmeldung und Ablage prüfen.',
+  ok: 'Synchronisiert', error: 'Abgleich fehlgeschlagen',
 }
 
 export function MailSettings() {
@@ -173,7 +173,7 @@ export function MailSettings() {
             {!status.secureStore && <p role="alert" className="text-danger">Kein sicherer Systemschlüsselbund verfügbar. Automatischer Abruf deaktiviert.</p>}
             <Button size="sm" onClick={() => void submit(false, undefined, 'test')}>Verbindung testen</Button>
             {sync && <div className="rounded-lg border border-line p-2 leading-5" role="status">
-              <p>{stateLabel[sync.state]}</p>
+              <p>{stateLabel[sync.state]} {sync.error}</p>
               <p>Letzter Versuch · {sync.lastAttempt ? new Date(sync.lastAttempt).toLocaleString() : '–'}</p>
               <p>Letzter Erfolg · {sync.lastSuccess ? new Date(sync.lastSuccess).toLocaleString() : '–'}</p>
               <p>Seit Start · {sync.imported} übernommen · {sync.skipped} übersprungen · {sync.pending} ausstehend</p>

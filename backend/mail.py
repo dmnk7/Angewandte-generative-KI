@@ -42,10 +42,12 @@ class MailService:
     async def configure(self, settings, persist=True, password=None):
         async with self.lock:
             old_ref = reference = self.reference
-            restart = settings.external and (not self.sync or settings.account != self.sync.account or password)
+            restart = settings.external and (not self.sync or settings.account != self.sync.account or bool(password))
             if restart:
                 self.config.parent.mkdir(parents=True, exist_ok=True)
-                await asyncio.to_thread(self.ledger.remember, self.recovered)
+                if not self.sync:
+                    await asyncio.to_thread(self.ledger.remember, self.recovered)
+                    self.recovered.clear()
                 if password:
                     reference = await asyncio.to_thread(self.vault.save, settings.account, password)
                 else:

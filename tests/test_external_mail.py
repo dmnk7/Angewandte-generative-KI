@@ -124,6 +124,50 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.service.sync)
         self.assertFalse(self.secrets)
 
+    async def test_storage_failure_is_retried_and_credentials_are_not_logged(self):
+        with patch("backend.workflows.store", side_effect=ValueError(self.secret)):
+            await self.api.put("/api/mail", json={**self.settings, "password": self.secret})
+            for _ in range(100):
+                if self.service.sync.status["state"] == "error":
+                    break
+                await asyncio.sleep(.01)
+            result = await self.api.get("/api/mail")
+            self.assertNotIn(self.secret, result.text)
+            self.assertEqual(result.json()["sync"]["state"], "error")
+        await self.service.sync.poll()
+        self.assertEqual(self.service.sync.status["imported"], 1)
+        self.assertEqual(self.box.read.call_count, 2)
+
+    async def test_no_matching_content_skips_only_that_message(self):
+        self.box.identifiers.return_value = [("one", 1), ("two", 2)]
+        self.box.read.side_effect = [b"Subject: Only text\r\n\r\nNo attachments", self.box.read.return_value]
+        await self.api.put("/api/mail", json={**self.settings, "password": self.secret})
+        await self.wait_sync(self.service)
+        await self.service.sync.poll()
+        self.assertEqual(self.service.sync.status["skipped"], 1)
+        self.assertEqual(self.service.sync.status["imported"], 1)
+        self.assertEqual(self.box.read.call_count, 2)
+
+    async def test_switching_modes_and_disabling_all_listeners(self):
+        import socket
+        with socket.socket() as smtp, socket.socket() as pop:
+            smtp.bind(("127.0.0.1", 0))
+            pop.bind(("127.0.0.1", 0))
+            config = dict(self.settings, mode="local", enabled=True, port=smtp.getsockname()[1],
+                          popEnabled=True, popPort=pop.getsockname()[1],
+                          routes=[{"address": "test@localhost", "workflow": {}}])
+        await self.api.put("/api/mail", json=config)
+        self.assertTrue(self.service.receiver and self.service.pop)
+        await self.api.put("/api/mail", json={**config, "mode": "external", "password": self.secret})
+        self.assertFalse(self.service.receiver or self.service.pop)
+        await self.wait_sync(self.service)
+        sync = self.service.sync
+        await self.api.put("/api/mail", json=config)
+        self.assertIsNone(sync.secret)
+        self.assertTrue(self.service.receiver and self.service.pop)
+        await self.api.put("/api/mail", json={**config, "handlingEnabled": False})
+        self.assertFalse(self.service.receiver or self.service.pop or self.service.sync)
+
     async def test_safe_errors_and_test_without_save(self):
         data = {**self.settings, "password": self.secret}
         result = await self.api.post("/api/mail/test", json=data)

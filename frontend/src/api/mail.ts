@@ -46,6 +46,7 @@ export type MailStatus = {
   hasCredential: boolean
   sync?: {
     state: 'starting' | 'connecting' | 'syncing' | 'ok' | 'error'
+    error?: string | null
     lastSuccess: string | null
     lastAttempt: string | null
     imported: number

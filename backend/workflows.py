@@ -78,6 +78,10 @@ def write_json(path, value):
     tmp.replace(path)
 
 
+class NoSelectedContent(ValueError):
+    """The selected workflow has nothing to store from this message."""
+
+
 def store(intake: Intake, workflow: Workflow) -> Path:
     """Commit a complete delivery before acknowledging it to the sender."""
     root = rag.DATA_DIR / "inbox"
@@ -102,7 +106,7 @@ def store(intake: Intake, workflow: Workflow) -> Path:
         elif workflow.includeBody and intake.body.strip():
             files.append(("Nachricht.txt", intake.body.encode()))
         if not files and not extra and not (stage / "original.eml").exists():
-            raise ValueError("Keine passenden Inhalte für diese Route.")
+            raise NoSelectedContent("Keine passenden Inhalte für diese Route.")
         paths = []
         for i, (name, data) in enumerate(files, 1):
             try:
@@ -146,7 +150,9 @@ def email_source(delivery, manifest, workflow):
         return text, None
     headers = manifest["metadata"]
     received = manifest["created"]
-    origin = f"SMTP-Absender: {headers.get('sender', '')}\nEmpfangen: {received}"
+    origin = (f"Abruf: {headers['protocol'].upper()}" if headers.get("protocol")
+              else f"SMTP-Absender: {headers.get('sender', '')}")
+    origin += f"\nEmpfangen: {received}"
     if headers.get("originalSender"):
         origin += f"\nUrsprünglicher Absender: {headers['originalSender']}"
     page["paragraphs"].insert(0, origin)
