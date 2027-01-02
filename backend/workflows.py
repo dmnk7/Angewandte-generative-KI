@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import ollama, rag
+from . import ollama, organisation, rag
 
 
 def safe_name(name: str) -> str:
@@ -32,6 +32,7 @@ class Workflow(BaseModel):
     extract: bool = False
     classify: bool = False
     autoAssign: bool = False
+    organise: bool = False
     index: bool = False
     destination: str = Field("Eingang", max_length=120)
     documentType: str = Field("", max_length=48)
@@ -39,6 +40,8 @@ class Workflow(BaseModel):
 
     @model_validator(mode="after")
     def validate_actions(self):
+        if self.organise and not (self.attachments and self.index):
+            raise ValueError("Organisation benötigt Anhänge und Ordnersuche.")
         for part in self.destination.split("/") + ([self.documentType] if self.documentType else []):
             if safe_name(part) != part:
                 raise ValueError("Nur relative Unterordner und einfache Typnamen verwenden.")
@@ -84,6 +87,13 @@ class NoSelectedContent(ValueError):
 
 def store(intake: Intake, workflow: Workflow) -> Path:
     """Commit a complete delivery before acknowledging it to the sender."""
+    if workflow.organise:
+        with rag._index_lock:
+            return _store(intake, workflow, organisation.intake_root())
+    return _store(intake, workflow, None)
+
+
+def _store(intake, workflow, managed_root):
     root = rag.DATA_DIR / "inbox"
     destination = root / workflow.destination
     if not destination.resolve().is_relative_to(root.resolve()) or root.is_symlink():
@@ -91,6 +101,7 @@ def store(intake: Intake, workflow: Workflow) -> Path:
     destination.mkdir(parents=True, exist_ok=True)
     delivery = destination / uuid4().hex
     stage = Path(tempfile.mkdtemp(dir=destination, prefix=".incoming-"))
+    batch = None
     try:
         if workflow.storeOriginal and intake.original:
             (stage / "original.eml").write_bytes(intake.original)
@@ -116,7 +127,20 @@ def store(intake: Intake, workflow: Workflow) -> Path:
             if Path(filename).suffix.lower() not in rag.KIND_BY_SUFFIX:
                 filename += ".bin"
             path = stage / f"{i:03}-{filename}"
-            path.write_bytes(data)
+            if managed_root and path.suffix.lower() in rag.KIND_BY_SUFFIX:
+                if batch is None:
+                    candidate = managed_root / ("Import-" + delivery.name)
+                    candidate.mkdir()
+                    batch = candidate
+                    (batch / ".processing").touch(exist_ok=False)
+                    extra["managed"] = {"root": str(managed_root), "files": {}}
+                target = batch / str(i) / filename
+                target.parent.mkdir()
+                with target.open("xb") as handle:
+                    handle.write(data)
+                extra["managed"]["files"][path.name] = target.relative_to(managed_root).as_posix()
+            else:
+                path.write_bytes(data)
             paths.append(path.name)
         write_json(stage / "manifest.json", {
             "created": created, "metadata": intake.metadata, **extra,
@@ -125,6 +149,11 @@ def store(intake: Intake, workflow: Workflow) -> Path:
         stage.rename(delivery)
         return delivery
     except Exception:
+        if batch:
+            # Never recursively remove a user-visible directory.
+            for relative in extra.get("managed", {}).get("files", {}).values():
+                organisation._inside(managed_root, relative).unlink(missing_ok=True)
+            (batch / ".processing").unlink(missing_ok=True)
         shutil.rmtree(stage, ignore_errors=True)
         raise
 
@@ -157,7 +186,7 @@ def email_source(delivery, manifest, workflow):
         origin += f"\nUrsprünglicher Absender: {headers['originalSender']}"
     page["paragraphs"].insert(0, origin)
     page["heading"] = "E-Mail"
-    record.update(kind="EML", name="E-Mail · " + (headers.get("Subject") or "Ohne Betreff"),
+    record.update(id="doc-mail-" + delivery.name, kind="EML", name="E-Mail · " + (headers.get("Subject") or "Ohne Betreff"),
                   emailId=link["id"], email={**headers, "received": received, "hasOriginal": bool(link["original"])},
                   status="indexed", tags=list(workflow.tags))
     return text, record
@@ -177,18 +206,26 @@ def process(delivery: Path, manifest: dict):
         if kind and kind not in source["tags"]:
             source["tags"].append(kind)
         records.append(source)
-    for filename in manifest["files"]:
-        path = delivery / filename
-        if not path.exists() and workflow.autoAssign:
+    managed = manifest.get("managed", {})
+    for number, filename in enumerate(manifest["files"], 1):
+        relative = managed.get("files", {}).get(filename)
+        base = delivery
+        doc_id = f"doc-mail-{delivery.name}-{number}"
+        if relative:
+            base = organisation.mail_root(managed["root"])
+            path = rag.document_path(doc_id) or organisation._inside(base, relative)
+        else:
+            path = delivery / filename
+        if not relative and not path.exists() and workflow.autoAssign:
             # Nach einem Abbruch zwischen Verschieben und Aktualisieren des Manifests.
             path = next((p / path.name for p in delivery.iterdir()
                          if p.is_dir() and (p / path.name).is_file()), path)
-        if not path.is_file() or not path.resolve().is_relative_to(delivery.resolve()) or path.is_symlink():
+        if not path.is_file() or not path.resolve().is_relative_to(base.resolve()) or path.is_symlink():
             raise ValueError("Ungültiger Dokumentpfad.")
         readable = path.suffix.lower() in rag.KIND_BY_SUFFIX
         needs_text = workflow.extract or workflow.classify or workflow.index or (
             workflow.autoAssign and not workflow.documentType)
-        record = rag.read_document(path, delivery, str(delivery)) if readable and needs_text else None
+        record = rag.read_document(path, base, rag._display_path(base)) if readable and needs_text else None
         text = "\n".join("\n".join(p["paragraphs"]) for p in record["pageText"]) if record else ""
         kind = workflow.documentType
         if not kind and (workflow.classify or workflow.autoAssign):
@@ -205,14 +242,16 @@ def process(delivery: Path, manifest: dict):
             path = target
             if record:
                 record.update(rag.file_identity(path, str(path.parent)))
-        info = {"file": path.relative_to(delivery).as_posix(), "type": kind, "tags": tags}
+        info = {"file": filename if relative else path.relative_to(delivery).as_posix(), "type": kind, "tags": tags}
         if email:
             info["emailId"] = email["id"]
             if record:
                 record["emailId"] = email["id"]
         if needs_text and (not record or record["status"] != "indexed"):
             info["warning"] = "Kein lesbarer Text oder nicht unterstütztes Format."
-        if record and record["status"] == "indexed":
+        if record and (relative or record["status"] == "indexed"):
+            record["id"] = doc_id
+            info["documentId"] = doc_id
             if workflow.extract:
                 info.update(pages=record["pageCount"], excerpt=record["excerpt"], **extract_fields(text))
             record["tags"] = tags
@@ -233,6 +272,10 @@ async def execute(path: Path, manifest: dict) -> bool:
         if not model:
             raise rag.IndexProblem("Embedding-Modell fehlt.")
         await asyncio.to_thread(rag.import_documents, records, model)
+    if manifest.get("managed"):
+        root = organisation.mail_root(manifest["managed"]["root"])
+        marker = organisation._inside(root, f"Import-{path.name}/.processing")
+        marker.unlink(missing_ok=True)
     manifest["status"] = "indexiert" if indexed else "gespeichert"
     if any("warning" in d for d in manifest["documents"]):
         manifest["status"] += " · nicht alle Dateien lesbar"

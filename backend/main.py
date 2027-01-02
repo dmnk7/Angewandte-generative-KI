@@ -8,9 +8,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import diagnostics, hybrid, mail, office, ollama, rag, uploads
+from . import diagnostics, hybrid, mail, office, ollama, organisation_api, rag, uploads
 
-app = FastAPI(lifespan=mail.lifespan)
+app = FastAPI(lifespan=organisation_api.lifespan)
+app.include_router(organisation_api.router)
 app.include_router(mail.router)
 app.include_router(uploads.router)
 if diagnostics.enabled:

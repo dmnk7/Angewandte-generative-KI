@@ -5,6 +5,7 @@ export const steps = {
   extract: 'Dokumentinformationen extrahieren',
   classify: 'Dokumenttyp erkennen',
   autoAssign: 'Nach Dokumenttyp ablegen',
+  organise: 'Anhänge bei aktiver Automatik nach Thema ablegen',
   index: 'In die Ordnersuche aufnehmen',
 }
 
@@ -65,7 +66,7 @@ export function newRoute(): Route {
     address: '',
     workflow: {
       storeOriginal: false, attachments: true, includeBody: false, extract: false,
-      classify: false, autoAssign: false, index: false, destination: 'Eingang', tags: [], documentType: '',
+      classify: false, autoAssign: false, organise: false, index: false, destination: 'Eingang', tags: [], documentType: '',
     },
   }
 }

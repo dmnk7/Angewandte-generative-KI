@@ -13,7 +13,10 @@ function WorkflowFields({ w, edit }: { w: Workflow; edit: (changes: Partial<Work
       </label>
       {(Object.keys(steps) as (keyof typeof steps)[]).map(key => (
         <label key={key} className="flex items-center gap-2">
-          <input type="checkbox" checked={w[key]} onChange={e => edit({ [key]: e.target.checked })} />
+          <input type="checkbox" checked={w[key]} disabled={w.organise && (key === 'attachments' || key === 'index')}
+            onChange={e => edit(key === 'organise' && e.target.checked
+              ? { organise: true, attachments: true, index: true }
+              : { [key]: e.target.checked })} />
           {steps[key]}
         </label>
       ))}

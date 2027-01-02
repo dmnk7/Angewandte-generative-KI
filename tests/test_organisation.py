@@ -92,3 +92,23 @@ class OrganisationTests(unittest.TestCase):
         (self.root / "Versicherungen").symlink_to(self.base, target_is_directory=True)
         with self.assertRaises(org.Conflict):
             self.apply()
+
+    def test_mail(self):
+        import asyncio
+        self.apply()
+        delivery = workflows.store(workflows.Intake([("invoice.txt", b"Rechnung")],
+                                   {"Subject": "Versicherung"}, "Versicherungsnummer A123", is_email=True),
+                                   workflows.Workflow(organise=True, index=True, tags=["Test"]))
+        manifest = json.loads((delivery / "manifest.json").read_text())
+        with self.assertRaises(org.Conflict):
+            self.apply("rewind")
+        with patch("backend.ollama.embedding_model", return_value="test"):
+            asyncio.run(workflows.execute(delivery, manifest))
+        org.scan(set(manifest["managed"]["files"].values()))
+        self.assertIn("A123", self.ask.call_args.args[0]["email"])
+        key = manifest["documents"][0]["documentId"]
+        self.assertEqual(rag.document_path(key), self.dest / "invoice.txt")
+        self.apply("rewind")
+        self.assertEqual(rag.get_document(key)["emailId"], delivery.name)
+        self.assertEqual(rag.get_document(key)["tags"], ["Test"])
+        self.assertEqual(rag.document_path(key).read_bytes(), b"Rechnung")

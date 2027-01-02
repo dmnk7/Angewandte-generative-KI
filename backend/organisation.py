@@ -413,3 +413,12 @@ def scan(only=None):
                 raise Conflict("Dokumentordner hat sich während der Verarbeitung geändert.")
             _write("pending", plan)
             _finish(plan, fresh)
+
+
+def mail_root(expected):
+    state = _read("state")
+    root = _root()
+    _verify_root(root, state)
+    if not state["active"] or str(root) != expected:
+        raise Conflict("Dokumentordner für Mail-Import geändert.")
+    return root

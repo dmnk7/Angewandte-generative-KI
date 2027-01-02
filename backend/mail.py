@@ -319,7 +319,8 @@ async def forget(request: Request):
 
 @router.get("/revision")
 async def revision(request: Request):
-    return {"revision": request.app.state.mail.revision}
+    from . import organisation
+    return {"revision": request.app.state.mail.revision, "organisation": organisation._read("state").get("last")}
 
 
 @router.post("/{delivery_id}/retry")
