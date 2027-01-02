@@ -17,7 +17,7 @@ if [[ -x "$ROOT/.node/node_modules/.bin/node" ]]; then
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Fehler: Node.js ist nicht installiert. Es wird Node.js >= 20.9 benötigt." >&2
+  echo "Fehler: Node.js ist nicht installiert. Bitte Node.js ab 22.13 mit npm installieren." >&2
   exit 1
 fi
 

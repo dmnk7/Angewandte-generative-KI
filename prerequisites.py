@@ -138,7 +138,7 @@ def instructions(step):
          "ollama serve", "https://ollama.com/download"),
         ("Ein lokales Chatmodell genügt für einzelne Dateien. Für Seitenbilder ein Modell mit Vision wählen. Beispiel für einen manuellen Download:",
          "ollama pull qwen3.5:9b", "https://ollama.com/library"),
-        ("Optional für Direktuploads. Zur Ordnersuche wird ein lokales Embedding-Modell benötigt. Beispiel für einen manuellen Download:",
+        ("Für Direktuploads überspringbar. Für die Ordnersuche und die Indexierung von Mail-Importen wird ein lokales Embedding-Modell benötigt. Beispiel für einen manuellen Download:",
          "ollama pull nomic-embed-text", "https://ollama.com/library"),
     ][step]
 
@@ -193,6 +193,8 @@ class Wizard(BaseHTTPRequestHandler):
             content = ('<p>Öffne <a href="http://127.0.0.1:5173/" target="_blank" rel="noreferrer">Lokalassistent</a>. '
                        'Unter <b>Einstellungen</b> den Demo-Modus ausschalten und speichern. '
                        'Lade z. B. <code>tests/manual/ticket.txt</code> hoch und frage nach dem Buchungscode.</p>'
+                       '<p>Optionaler Mail-Import: Die Einrichtung des Postfachs erfolgt separat unter '
+                       '<b>Einstellungen → E-Mail-Verarbeitung</b>. Sie ist für den ersten Chat nicht nötig.</p>'
                        '<p>Beende nur den Assistenten im ersten Terminal mit Strg+C. Die Anwendung läuft weiter.</p>')
         else:
             title = STEPS[step]
