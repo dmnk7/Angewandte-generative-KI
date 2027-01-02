@@ -149,3 +149,12 @@ export async function uploadDocument(
   const response = await request('/api/documents?' + query, { method: 'POST', body, signal })
   return response.json()
 }
+
+export async function saveChatDocument(file: File, folder: string, signal: AbortSignal) {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('expectedFolder', folder)
+  await request('/api/organisation/import', {
+    method: 'POST', headers: { 'X-Import': 'permanent' }, body, signal,
+  })
+}

@@ -227,7 +227,9 @@ Tabellen werden in Blöcke von bis zu 20 nicht leeren Zeilen eingeteilt. Die ers
 5. Über die Auswahl oberhalb des Chats zu `shape.pdf` zurückwechseln. Nur das gewählte Dokument und die dazugehörigen Gesprächsrunden werden mit der Frage übermittelt. **Indexierte Ordner** wechselt zurück zur bestehenden Ordnersuche.
 6. **Neue Unterhaltung** entfernt alle Anhänge und den Verlauf. Ein bestehender Ordnerindex bleibt erhalten. Ohne Anhang und ohne indexierte Dateien fordert die Oberfläche zur Dokumentauswahl auf.
 
-Direkte Anhänge landen nicht im Ordnerindex. Sie bleiben bis zum Neuladen, Moduswechsel oder einer neuen Unterhaltung im Tab. FastAPI übergibt den Text der gewählten Datei sowie bei Vision-Modellen die ausgewählten PDF-Seitenbilder an den konfigurierten Ollama-Server. Bei externer Verarbeitung umfasst das auch den ausgewählten Anhang. Bei reinen Textmodellen werden nur verfügbare Texte und OCR-Ergebnisse verwendet.
+Beim Anhängen im Live-Chat ist **Auch im Dokumentordner speichern** standardmäßig ausgeschaltet. **Anhängen und speichern** legt die Datei zusätzlich dauerhaft im angezeigten ersten Indexordner ab und nimmt sie in die Suche auf. Dazu zuerst einen Ordner indexieren. Bei aktiver Automatik wird sie thematisch eingeordnet. Bestehende Dateien werden nicht überschrieben.
+
+**Nur anhängen** hält die Datei aus dem Ordnerindex heraus. Chat-Anhänge bleiben bis zum Neuladen, Moduswechsel oder einer neuen Unterhaltung im Tab. FastAPI übergibt den Text der gewählten Datei sowie bei Vision-Modellen die ausgewählten PDF-Seitenbilder an den konfigurierten Ollama-Server. Bei externer Verarbeitung umfasst das auch den ausgewählten Anhang. Bei reinen Textmodellen werden nur verfügbare Texte und OCR-Ergebnisse verwendet.
 
 ### PDF-Verarbeitung beim Direktupload
 
@@ -317,7 +319,7 @@ Die Funktion verschiebt echte Dateien. Für den ersten Versuch einen eigenen Tes
 
 ### Laufender Betrieb
 
-- **Dauerhaft importieren** speichert eine Datei im verwalteten Ordner und nimmt sie in die Suche auf. Bei ausgeschalteter Automatik bleibt sie direkt im Hauptordner. Der bisherige Chat-Anhang bleibt temporär.
+- **Dauerhaft importieren** speichert eine Datei im verwalteten Ordner und nimmt sie in die Suche auf. Bei ausgeschalteter Automatik bleibt sie direkt im Hauptordner. Chat-Anhänge bleiben ohne ausdrückliche Auswahl temporär.
 - Bei aktiver Automatik prüft das Backend den Ordner etwa alle zehn Sekunden auf neue unterstützte Dateien. Direkt abgelegte Dateien müssen seit mindestens zehn Sekunden unverändert sein. Bei großen Kopiervorgängen die Automatik vorübergehend ausschalten. Beim Einschalten werden auch bisher unverwaltete Dateien erkannt. Die Automatik verwendet das bei der ersten Organisation gewählte Modell und läuft bei geschlossenem Browser weiter, solange das Backend läuft.
 - Für SMTP-Routen oder das externe Konto unter **E-Mail-Verarbeitung** die Aktion **Anhänge bei aktiver Automatik nach Thema ablegen** einschalten und speichern. Sie aktiviert Anhänge und Ordnersuche. Bei aktiver Automatik gelangen unterstützte Anhänge über einen temporären Ordner `Import-<ID>` direkt in den Hauptordner. Die thematische Ablage hat dort Vorrang vor der Typablage. Nachricht, Manifest und optionales Original bleiben im Posteingang. Bei ausgeschalteter Automatik oder fehlender Aktivierung gilt die normale Ablage im Posteingang.
 - Die Ordnersuche bestimmt die unterstützten Formate. Versteckte Dateien, Office-Sperrdateien und vom Index ausgeschlossene Ordner wie `node_modules` oder `data` werden übersprungen. Andere Dateiformate erhalten keine thematische Kategorie. Nicht leere Verzeichnisse werden nie gelöscht.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AppHeader } from './components/AppHeader'
+import { ChatUploadDialog } from './components/ChatUploadDialog'
 import { ChatPanel } from './components/ChatPanel'
 import { DocumentsPanel } from './components/DocumentsPanel'
 import type { PanelTab } from './components/DocumentsPanel'
@@ -10,7 +11,7 @@ import { StructureView } from './components/StructureView'
 import { ToastProvider, useToast } from './components/ui/ToastProvider'
 import { applySuggestion, dismissSuggestion, indexDocument, reindexAll, requestSortSuggestions } from './api/mock'
 import { askAssistant } from './api/assistant'
-import { getIndexStatus, indexFolders, listDocuments, listModels, uploadDocument } from './api/backend'
+import { getIndexStatus, indexFolders, listDocuments, listModels, saveChatDocument, uploadDocument } from './api/backend'
 import type { ModelOption } from './components/Composer'
 import { createStarterMessages, DOCUMENTS, MODEL_OPTIONS } from './mock/data'
 import type { CommandId } from './lib/commands'
@@ -94,6 +95,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
   const [indexed, setIndexed] = useState<DocumentItem[]>(demo ? DOCUMENTS : [])
   const [uploads, setUploads] = useState<{ item: DocumentItem; data: Attachment }[]>([])
   const [activeUpload, setActiveUpload] = useState('')
+  const [pendingUpload, setPendingUpload] = useState<File>()
   const [uploading, setUploading] = useState(false)
   const uploadRequest = useRef<AbortController | null>(null)
   const urls = useRef(new Set<string>())
@@ -417,7 +419,12 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
     })
   }
 
-  async function handleUpload(file: File) {
+  function selectUpload(file: File) {
+    if (demo) void handleUpload(file)
+    else setPendingUpload(file)
+  }
+
+  async function handleUpload(file: File, folder?: string) {
     if (!demo) {
       if (isAsking || uploading || isIndexing) {
         pushToast({ title: 'Bitte den laufenden Vorgang abwarten.' })
@@ -453,7 +460,23 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
         setActiveUpload(item.id)
         setActiveTab('files')
         setViewerTarget(null)
-        pushToast({ title: 'Anhang für den Chat ausgewählt', description: item.name, tone: 'success' })
+        if (folder) {
+          let saved = false
+          try {
+            await saveChatDocument(file, folder, controller.signal)
+            saved = true
+            setIndexed(await listDocuments(controller.signal))
+          } catch (error) {
+            if (!controller.signal.aborted) pushToast({
+              title: saved ? 'Gespeichert, Dateiliste nicht aktualisiert' : 'Im Chat angehängt – Ablage prüfen',
+              description: error instanceof Error ? error.message : 'Speichern fehlgeschlagen',
+              tone: 'warn',
+            })
+            return
+          }
+        }
+        pushToast({ title: folder ? 'Angehängt und gespeichert' : 'Anhang für den Chat ausgewählt',
+          description: item.name, tone: 'success' })
       } catch (error) {
         if (!controller.signal.aborted) {
           pushToast({
@@ -701,7 +724,7 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
               onAsk={handleAsk}
               onPickIndexFolder={() => void handleReindex()}
               onSelectSource={handleSelectSource}
-              onUpload={handleUpload}
+              onUpload={selectUpload}
               onCommand={handleCommand}
               onOpenSuggestions={() => setActiveTab('suggestions')}
             />
@@ -735,13 +758,19 @@ function Workspace({ demo, changeMode }: { demo: boolean; changeMode: (demo: boo
               onApplySuggestion={handleApplySuggestion}
               onDismissSuggestion={handleDismissSuggestion}
               onApplyAll={handleApplyAll}
-              onUpload={handleUpload}
+              onUpload={selectUpload}
               onToast={(title, description) => pushToast({ title, description })}
             />
           </div>
         </div>
       )}
 
+      {pendingUpload && <ChatUploadDialog file={pendingUpload}
+        onCancel={() => setPendingUpload(undefined)}
+        onConfirm={folder => {
+          setPendingUpload(undefined)
+          void handleUpload(pendingUpload, folder)
+        }} />}
       <SettingsDialog
         models={models}
         open={settingsOpen}
