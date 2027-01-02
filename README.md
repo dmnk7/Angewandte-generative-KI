@@ -260,10 +260,43 @@ Ein Desktop-Mailprogramm auf demselben Rechner kann eine Nachricht direkt an den
 | Beispieladresse | Zielordner | Ausgewählte Aktionen |
 |---|---|---|
 | `store@localhost` | `Eingang` | Nur Anhänge speichern |
-| `analyse@localhost` | `Analyse` | Original sichern, Anhänge speichern, Nachrichtentext einbeziehen, Informationen extrahieren, Dokumenttyp erkennen, nach Typ ablegen und in die Ordnersuche aufnehmen |
+| `analyse@localhost` | `Analyse` | Original sichern, Anhänge speichern, Nachricht als Nachricht.txt ablegen, Informationen extrahieren, Dokumenttyp erkennen, nach Typ ablegen und in die Ordnersuche aufnehmen |
 | `invoice@localhost` | `Finanzen/Rechnungen` | Anhänge speichern, Informationen extrahieren, in die Ordnersuche aufnehmen, fester Typ „Rechnung“, Tags „Finanzen,Privat“ |
 
-Der tatsächliche SMTP-Empfänger (`RCPT TO`) bestimmt die Route. Die Kopfzeilen `To` und `Cc` dienen nur als Metadaten. Groß- und Kleinschreibung spielen bei der Zuordnung keine Rolle. Pro Zustellung genau eine lokale Zieladresse verwenden. Unbekannte Empfänger werden mit SMTP 550 abgewiesen. Die gesamte MIME-Nachricht darf einschließlich Kodierung höchstens 25 MiB und 250 MIME-Teile umfassen. Ohne passende Inhalte wird sie abgewiesen. Für reine Textnachrichten „Nachrichtentext einbeziehen“ oder die Originalablage aktivieren.
+Der tatsächliche SMTP-Empfänger (`RCPT TO`) bestimmt die Route. Die Kopfzeilen `To` und `Cc` dienen nur als Metadaten. Groß- und Kleinschreibung spielen bei der Zuordnung keine Rolle. Pro Zustellung genau eine lokale Zieladresse verwenden. Unbekannte Empfänger werden mit SMTP 550 abgewiesen. Die gesamte MIME-Nachricht darf einschließlich Kodierung höchstens 25 MiB und 250 MIME-Teile umfassen. Ohne passende Inhalte wird sie abgewiesen. Für reine Textnachrichten „Nachricht als Nachricht.txt ablegen“ oder die Originalablage aktivieren.
+
+### Apple Mail mit einem separaten lokalen POP-Konto
+
+Das leere POP3-Postfach ist eine optionale Einrichtungshilfe. Weder SMTP noch POP3 benötigen ein externes Konto. POP3 hat keinen Zugriff auf die empfangenen Nachrichten. Auch nach erfolgreicher Zustellung meldet es immer null Nachrichten. Nur der SMTP-Empfänger stößt die Verarbeitung an.
+
+1. Im Assistenten unter **Einstellungen → Lokaler Mail-Empfang** SMTP und eine Route wie `analyse@localhost` einrichten. Für den Test „Anhänge speichern“, „Original als EML sichern“ und „In die Ordnersuche aufnehmen“ aktivieren. Zusätzlich **Leeres POP3-Postfach für Apple Mail** einschalten. **Mail-Einstellungen übernehmen** anklicken. Die Anzeige sollte „SMTP aktiv · POP3 aktiv“ melden. Alternativ unter [Dienststatus](http://127.0.0.1:8000/api/mail) die Felder `running` und `popRunning` prüfen.
+2. In Apple Mail über **Mail → Account hinzufügen** einen weiteren Mail-Account anlegen. Den bisherigen Account und seinen Ausgangsserver unverändert lassen. Als Namen „Nur lokal“, als Adresse `local@localhost` und als Passwort `local` eintragen. Das sind öffentliche Platzhalter für dieses leere Postfach. Niemals das Passwort eines echten Kontos eingeben.
+3. Bei manueller Konfiguration als Accounttyp **POP** wählen. Falls Mail für die Absenderadresse eine Domain mit Punkt verlangt, eine lokale Testadresse wie `local@assistant.test` als Absender verwenden und den POP-Benutzernamen ausdrücklich auf `local` setzen.
+4. Nur für diesen Account die folgenden Werte verwenden. Unter **Mail → Einstellungen → Accounts → Servereinstellungen** die automatische Verwaltung der Verbindungseinstellungen pro Server ausschalten, damit Port und Authentifizierung bearbeitet werden können.
+
+| Einstellung | Eingang | Ausgang |
+|---|---|---|
+| Protokoll | POP3 | SMTP |
+| Hostname | `127.0.0.1` | `127.0.0.1` |
+| Port | `1110` | `1025` |
+| TLS/SSL | Aus | Aus |
+| Authentifizierung | Passwort | Keine |
+| Benutzername | `local` oder `local@localhost` | Leer |
+| Passwort | `local` | Leer |
+
+5. Bei Bedarf im Menü des Ausgangsservers über **SMTP-Serverliste bearbeiten** einen eigenen Server „Lokaler Assistent“ hinzufügen und ausschließlich dem lokalen Account zuweisen. Falls angeboten, unsichere Authentifizierung nur für dieses lokale POP-Konto erlauben. Die öffentliche Testkennung schützt keine Daten. Beide Dienste sind ausschließlich an Loopback-Adressen gebunden.
+6. Zum Weiterleiten im Feld **Von** den lokalen Account und als einzigen Empfänger die eingerichtete Route auswählen. Eine Nachricht mit zwei Testanhängen und einer Angabe nur im Mailtext senden, etwa „Lieferort Wolkenstadt“. Die Eingänge im Assistenten prüfen. Das Postfach in Apple Mail bleibt leer. Für normale Nachrichten wieder den regulären Absender wählen.
+
+**Grenze der Prüfung.** Der Verbindungsaufbau wurde mit einem POP3-Client und über direkte Protokolltests geprüft. Die Kontoeinrichtung in Apple Mail selbst wurde nicht durchgeführt. Je nach macOS-Version kann der Einrichtungsdialog zunächst Standardports prüfen und vor dem Speichern keine eigenen Ports anbieten. Wenn sich der Dialog nicht bis zur manuellen Bearbeitung fortsetzen lässt, ist diese Einrichtung auf dem betreffenden System nicht bestätigt. Keine bestehenden Server umstellen. Hinweise von Apple zur [Kontoeinrichtung](https://support.apple.com/en-ca/guide/mail/mail35803/mac) und zu den [Servereinstellungen](https://support.apple.com/en-euro/guide/mail/cpmlprefacctadv).
+
+### Gemeinsame E-Mail und Belege
+
+Bei neuen SMTP-Importen mit Anhängen legt der Assistent den Mailtext auch dann einmal im Zustellordner ab, wenn keine separate Textdatei ausgewählt wurde. **Nachricht als Nachricht.txt ablegen** macht die Textdatei sichtbar und erlaubt reine Textnachrichten. Sonst heißt die gemeinsame Datei `.email.txt`. Die Option **Original als EML sichern** bewahrt zusätzlich die unveränderte MIME-Nachricht auf. Frühere Importe werden nicht rückwirkend geändert. Fehlende Mailtexte können durch erneutes Senden importiert werden, dabei entsteht eine neue Zustellung.
+
+- Alle Dateien derselben Zustellung teilen sich eine `emailId`. Das Manifest enthält Kopfzeilen, SMTP-Absender, Empfangszeit, Verweise auf den Text und gegebenenfalls das EML-Original. Bei einer einzelnen eingebetteten Originalmail oder erkennbaren deutschen und englischen Weiterleitungsköpfen werden ursprünglicher Absender, Datum und Betreff übernommen, soweit vorhanden. Diese Angaben sind unbestätigt.
+- Bei aktivierter Typbestimmung wird der Nachrichtentext herangezogen, wenn der Anhang selbst keinen Typ erkennen lässt. Ein fest vorgegebener Typ hat Vorrang. Extrahierte Datums- und Betragsmuster aus der E-Mail stehen separat unter `email.fields` im Manifest. Die Felder der Anhänge enthalten nur Angaben aus der jeweiligen Datei.
+- Die Aktion **In die Ordnersuche aufnehmen** indexiert die Mail einmal als eigene Quelle. In der Dateiliste einen importierten Anhang öffnen und **Zugehörige E-Mail** aufklappen. Dort stehen Absender, Betreff, Zeitangaben, Mailtext und gegebenenfalls der Download der Originalnachricht. Bei reiner Ablage bleiben die Informationen im Zustellordner und gelangen nicht in die Suche.
+- Die Suche berücksichtigt verknüpfte Quellen auch bei Rückfragen. Die Kennzeichnungen „E-Mail 1“ und „Anhang zu E-Mail 1“ zeigen den Zusammenhang in der jeweiligen Antwort. Jede Quelle hat eine eigene Zitatnummer. Die Kontextgrenze gilt weiterhin. Beim Funktionstest sollte „Welcher Lieferort steht in der E-Mail zu meinem Anhang?“ mit „Wolkenstadt“ beantwortet werden und die Mail als Quelle nennen.
 
 ### Thunderbird als Beispiel für eine lokale Sendeidentität
 
@@ -286,7 +319,7 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 ### Verarbeitung und Datenschutz
 
 - Die Anwendung speichert die Konfiguration unter `data/mail.json` und jede Zustellung separat unter `data/inbox/<Zielordner>/<ID>/`. `ASSISTANT_DATA_DIR` ersetzt das Datenverzeichnis. Zielordner sind relative Unterordner. Die Ablage erfolgt unverschlüsselt. Lokale Benutzer und Programme mit Zugriff auf diese Daten können sie lesen.
-- `manifest.json` enthält die ausgewählten Kopfzeilen, SMTP-Absender und Empfänger, Dateinamen, Aktionen, Tags und Verarbeitungsstatus. „Original sichern“ legt zusätzlich `original.eml` einschließlich sämtlicher Inhalte ab. „Nachrichtentext einbeziehen“ erzeugt ein eigenes Textdokument mit Kopfzeilen. HTML wird als Text gelesen. Auch Anhänge einer als Nachricht weitergeleiteten Mail werden berücksichtigt.
+- `manifest.json` enthält die ausgewählten Kopfzeilen, SMTP-Absender und Empfänger, Dateinamen, Aktionen, Tags und Verarbeitungsstatus. „Original sichern“ legt zusätzlich `original.eml` einschließlich sämtlicher Inhalte ab. „Nachricht als Nachricht.txt ablegen“ macht die gemeinsame Textdatei mit Kopfzeilen sichtbar. HTML wird als Text gelesen. Auch Anhänge einer als Nachricht weitergeleiteten Mail werden berücksichtigt.
 - Anhänge werden nummeriert. Nicht unterstützte Dateitypen erhalten zusätzlich `.bin` und werden nicht indexiert. Der Empfang prüft keine Schadsoftware. Nur vertrauenswürdige Dokumente öffnen. Jeder lokale Prozess, der den Port erreicht, kann an konfigurierte Adressen zustellen. Es gibt keine Absenderprüfung oder TLS. Keinen Port ins Netzwerk weiterleiten.
 - Die Informationsextraktion schreibt Seitenzahl, Textauszug sowie erkannte Datums- und Betragsmuster ins Manifest. Die Klassifikation nutzt lokale Schlüsselwörter für Rechnung, Versicherung, Vertrag und Sonstiges. Ein fester Typ hat Vorrang. Die automatische Ablage verschiebt jede Datei in einen Typ-Unterordner ihrer Zustellung. Diese Regeln können Angaben übersehen oder falsch zuordnen.
 - Nur die Aktion „In die Ordnersuche aufnehmen“ benötigt für die Mail-Verarbeitung ein lokales Ollama mit passendem Embedding-Modell. Der Import nutzt die vorhandenen Leser, die verfügbare OCR, die Abschnittsbildung und den gemeinsamen RAG-Index. Eingangsdateien werden bei normalen Ordnerscans übersprungen. Explizit indexierte Importe bleiben auch nach einem Wechsel der Suchordner im Index. Beim Löschen von Dateien den Ordnerindex neu aufbauen, um sie auch aus dem Suchbestand zu entfernen.
@@ -294,6 +327,6 @@ Die Menübezeichnungen können je nach Version abweichen. Mozilla beschreibt [da
 
 ### Technische Integration
 
-`backend/smtp_receiver.py` übernimmt den SMTP-Dialog. `backend/mail_routes.py` prüft die Routen und übersetzt MIME in ein `Intake`. `backend/mail.py` verwaltet Lebenszyklus, Konfiguration und Verarbeitungsaufträge. `backend/workflows.py` nimmt Dateien und Metadaten unabhängig vom Transport entgegen. Weitere Eingänge können dieselben Funktionen `store` und `execute` nutzen. `backend/rag.py` ergänzt den bestehenden Index. Die Oberfläche verwendet `GET` und `PUT /api/mail`, `GET /api/mail/revision` und `POST /api/mail/{id}/retry`.
+`backend/smtp_receiver.py` übernimmt den SMTP-Dialog. `backend/pop3.py` beantwortet unabhängig davon POP3-Anfragen mit einem leeren Postfach. `backend/mail_routes.py` prüft die Routen und übersetzt MIME in ein `Intake`. `backend/mail.py` verwaltet Lebenszyklus, Konfiguration und Verarbeitungsaufträge. `backend/workflows.py` nimmt Dateien und Metadaten unabhängig vom Transport entgegen. Weitere Eingänge können dieselben Funktionen `store` und `execute` nutzen. `backend/rag.py` ergänzt den bestehenden Index. Die Oberfläche verwendet `GET` und `PUT /api/mail`, `GET /api/mail/revision` und `POST /api/mail/{id}/retry`.
 
 Die automatischen Tests unter `tests/test_mail.py` verwenden einen temporären lokalen TCP-Port, synthetische Nachrichten und Test-Embeddings. Die Testumgebung muss Loopback-Verbindungen erlauben.
