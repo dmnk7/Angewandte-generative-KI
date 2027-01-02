@@ -1,4 +1,5 @@
 """Envelope routing and MIME conversion. Header recipients never choose a workflow."""
+import re
 from email import policy
 from email.parser import BytesParser
 from ipaddress import ip_address
@@ -53,21 +54,57 @@ _SUFFIX = {mime: ext for ext, mime in office.MEDIA_TYPES.items()}
 _SUFFIX.update({"application/pdf": ".pdf", "text/plain": ".txt", "text/csv": ".csv"})
 
 
+_FORWARD = re.compile(
+    r"(?im)^[> \t-]*(?:begin forwarded message|forwarded message|original message|"
+    r"anfang der weitergeleiteten nachricht|weitergeleitete nachricht|ursprüngliche nachricht)[: \t-]*\r?$"
+)
+
+
+def forwarded_headers(text):
+    """Treat inline forwarding headers as hints, never as authenticated identities."""
+    for block in reversed(_FORWARD.split(text)[1:]):
+        fields = {}
+        for line in block.strip().splitlines()[:12]:
+            line = line.lstrip("> ").strip()
+            if not line and fields:
+                break
+            key, _, value = line.partition(":")
+            if key.lower() in ("von", "from"):
+                fields["originalSender"] = value.strip()[:1024]
+            elif key.lower() in ("date", "datum", "gesendet", "sent"):
+                fields["originalDate"] = value.strip()[:1024]
+            elif key.lower() in ("subject", "betreff"):
+                fields["originalSubject"] = value.strip()[:1024]
+        if fields.get("originalSender"):
+            return fields
+    return {}
+
+
 def parse(raw: bytes, sender: str, recipient: str) -> Intake:
     message = BytesParser(policy=policy.default).parsebytes(raw)
     metadata = {k: str(message[k])[:1024] for k in ("Subject", "From", "To", "Date", "Message-ID") if message[k]}
     metadata.update(sender=sender, recipient=recipient)
-    bodies, files = [], []
+    bodies, files, forwarded = [], [], []
     for i, part in enumerate(message.walk()):
         if i >= 250:
             raise ValueError("Zu viele MIME-Teile.")
         if i == 0 or part.get_content_type() == "message/rfc822":
             for mail in [message] if i == 0 else part.get_payload():
                 bodies.append(readers.mail_text(mail))
+                if i and mail.get("From"):
+                    forwarded.append(mail)
         if part.is_multipart() or not (part.get_filename() or part.is_attachment()):
             continue
         data = part.get_payload(decode=True)
         if data is not None:
             name = part.get_filename() or f"Anhang-{i}" + _SUFFIX.get(part.get_content_type(), ".bin")
             files.append((name, data))
-    return Intake(files, metadata, "\n\n".join(bodies), raw)
+    body = "\n\n".join(bodies)
+    if len(forwarded) == 1:
+        for key in ("From", "Date", "Subject"):
+            if forwarded[0].get(key):
+                field = "Sender" if key == "From" else key
+                metadata["original" + field] = str(forwarded[0][key])[:1024]
+    elif not forwarded:
+        metadata.update(forwarded_headers(body))
+    return Intake(files, metadata, body, raw, is_email=True)

@@ -89,6 +89,15 @@ async def read_document(doc_id: str):
     return document
 
 
+@app.get("/api/documents/{doc_id}/original-email")
+async def original_email(doc_id: str):
+    path = rag.original_email(doc_id)
+    if path is None:
+        raise HTTPException(404, "Originalnachricht nicht verfügbar.")
+    return FileResponse(path, media_type="message/rfc822", filename="original.eml",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/api/documents/{doc_id}/file")
 async def read_file(doc_id: str):
     path = rag.document_path(doc_id)

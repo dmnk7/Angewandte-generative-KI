@@ -58,6 +58,7 @@ class Intake:
     metadata: dict[str, str]
     body: str = ""
     original: bytes | None = None
+    is_email: bool = False
 
 
 def classify(text: str) -> str:
@@ -90,9 +91,17 @@ def store(intake: Intake, workflow: Workflow) -> Path:
         if workflow.storeOriginal and intake.original:
             (stage / "original.eml").write_bytes(intake.original)
         files = list(intake.files) if workflow.attachments else []
-        if workflow.includeBody and intake.body.strip():
+        created = datetime.now(timezone.utc).isoformat()
+        extra = {}
+        if intake.is_email and (files or workflow.includeBody):
+            # One source per delivery, even with multiple attachments.
+            filename = "Nachricht.txt" if workflow.includeBody else ".email.txt"
+            (stage / filename).write_text(intake.body, encoding="utf-8")
+            extra["email"] = {"id": delivery.name, "bodyFile": filename,
+                              "original": "original.eml" if (stage / "original.eml").exists() else None}
+        elif workflow.includeBody and intake.body.strip():
             files.append(("Nachricht.txt", intake.body.encode()))
-        if not files and not (stage / "original.eml").exists():
+        if not files and not extra and not (stage / "original.eml").exists():
             raise ValueError("Keine passenden Inhalte für diese Route.")
         paths = []
         for i, (name, data) in enumerate(files, 1):
@@ -106,7 +115,7 @@ def store(intake: Intake, workflow: Workflow) -> Path:
             path.write_bytes(data)
             paths.append(path.name)
         write_json(stage / "manifest.json", {
-            "created": datetime.now(timezone.utc).isoformat(), "metadata": intake.metadata,
+            "created": created, "metadata": intake.metadata, **extra,
             "workflow": workflow.model_dump(), "files": paths, "status": "wartet",
         })
         stage.rename(delivery)
@@ -116,10 +125,52 @@ def store(intake: Intake, workflow: Workflow) -> Path:
         raise
 
 
+def extract_fields(text):
+    return {"dates": re.findall(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b", text)[:30],
+            "amounts": re.findall(r"\b[\d.,]+\s*(?:€|EUR|USD)", text)[:30]}
+
+
+def email_source(delivery, manifest, workflow):
+    link = manifest["email"]
+    path = delivery / link["bodyFile"]
+    if path.name not in (".email.txt", "Nachricht.txt") or path.parent != delivery or path.is_symlink():
+        raise ValueError("Ungültiger Nachrichtenpfad.")
+    record = rag.read_document(path, delivery, str(delivery))
+    if not record["pageText"]:
+        raise ValueError("Mailtext nicht lesbar.")
+    page = record["pageText"][0]
+    text = "\n\n".join(page["paragraphs"])
+    if workflow.extract:
+        link["fields"] = extract_fields(text)
+    if not workflow.index:
+        return text, None
+    headers = manifest["metadata"]
+    received = manifest["created"]
+    origin = f"SMTP-Absender: {headers.get('sender', '')}\nEmpfangen: {received}"
+    if headers.get("originalSender"):
+        origin += f"\nUrsprünglicher Absender: {headers['originalSender']}"
+    page["paragraphs"].insert(0, origin)
+    page["heading"] = "E-Mail"
+    record.update(kind="EML", name="E-Mail · " + (headers.get("Subject") or "Ohne Betreff"),
+                  emailId=link["id"], email={**headers, "received": received, "hasOriginal": bool(link["original"])},
+                  status="indexed", tags=list(workflow.tags))
+    return text, record
+
+
 def process(delivery: Path, manifest: dict):
     """Use the same readers as folder indexing. Metadata stays next to the files."""
     workflow = Workflow.model_validate(manifest["workflow"])
     records, details = [], []
+    email = manifest.get("email")
+    message, source = "", None
+    if email and (workflow.classify or workflow.extract or workflow.index or workflow.autoAssign):
+        message, source = email_source(delivery, manifest, workflow)
+    email_type = classify(message) if message else "Sonstiges"
+    if source:
+        kind = workflow.documentType or (email_type if workflow.classify or workflow.autoAssign else "")
+        if kind and kind not in source["tags"]:
+            source["tags"].append(kind)
+        records.append(source)
     for filename in manifest["files"]:
         path = delivery / filename
         if not path.exists() and workflow.autoAssign:
@@ -136,6 +187,8 @@ def process(delivery: Path, manifest: dict):
         kind = workflow.documentType
         if not kind and (workflow.classify or workflow.autoAssign):
             kind = classify(path.name + "\n" + text)
+            if kind == "Sonstiges":
+                kind = email_type
         tags = list(dict.fromkeys(workflow.tags + ([kind] if kind else [])))
         if workflow.autoAssign and path.parent == delivery:
             target = delivery / kind / path.name
@@ -147,13 +200,15 @@ def process(delivery: Path, manifest: dict):
             if record:
                 record.update(rag.file_identity(path, str(path.parent)))
         info = {"file": path.relative_to(delivery).as_posix(), "type": kind, "tags": tags}
+        if email:
+            info["emailId"] = email["id"]
+            if record:
+                record["emailId"] = email["id"]
         if needs_text and (not record or record["status"] != "indexed"):
             info["warning"] = "Kein lesbarer Text oder nicht unterstütztes Format."
         if record and record["status"] == "indexed":
             if workflow.extract:
-                info.update(pages=record["pageCount"], excerpt=record["excerpt"],
-                            dates=re.findall(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b", text)[:30],
-                            amounts=re.findall(r"\b[\d.,]+\s*(?:€|EUR|USD)", text)[:30])
+                info.update(pages=record["pageCount"], excerpt=record["excerpt"], **extract_fields(text))
             record["tags"] = tags
             records.append(record)
         details.append(info)

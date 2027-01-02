@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
@@ -69,6 +69,11 @@ class FollowUp:
     pages: tuple[tuple[str, int], ...]
     previous_answer: str = ""
     uncited_turns: tuple[tuple[str, str], ...] = ()
+    related: tuple[str, ...] = ()
+
+    @property
+    def scope(self):
+        return {key for key, _ in self.pages}.union(self.related)
 
     def query(self, question: str) -> str:
         return "\n".join(filter(None, (self.previous_question, self.previous_answer, question)))
@@ -130,12 +135,12 @@ class KeywordIndex:
 
     def resolve(self, question: str, history: FollowUp) -> FollowUp | None:
         # Auch eine Antwort ohne Quellenmarker kann bereits zu einem neuen Thema gehören.
-        context = FollowUp(history.previous_question, history.pages, history.previous_answer)
+        context = replace(history, uncited_turns=())
         for intermediate, answer in history.uncited_turns:
             if self._changes_topic(intermediate, context):
                 context = FollowUp(intermediate, (), answer)
             else:
-                context = FollowUp(f"{context.previous_question}\n{intermediate}", context.pages, answer)
+                context = replace(context, previous_question=f"{context.previous_question}\n{intermediate}", previous_answer=answer)
         if not self._changes_topic(question, context):
             return context
         # Eine neue Kennung ersetzt das Ziel, nicht das zuletzt erfragte Merkmal.
@@ -148,7 +153,7 @@ class KeywordIndex:
 
     def _changes_topic(self, question: str, previous: FollowUp) -> bool:
         """Neue Namen, Kennungen oder Dokumenttitel haben Vorrang vor einem einleitenden „und“."""
-        prior = {doc_id for doc_id, _ in previous.pages}
+        prior = previous.scope
         new = set(_terms(_PAGE_REFERENCE.sub(" ", question))) - _REFERENCE_WORDS
         new -= set(_terms(previous.previous_question))
         if not new:
@@ -193,7 +198,7 @@ def search(store: Chroma, keywords: KeywordIndex, question: str, top_k: int,
            follow_up: FollowUp | None = None) -> list[tuple[Document, float]]:
     """Beide Suchwege auf denselben Dokumenten ausführen, erst nach der Fusion auf Top-K kürzen."""
     limit = top_k * 4
-    scope = {key for key, _ in follow_up.pages} if follow_up else set()
+    scope = follow_up.scope if follow_up else set()
     query = follow_up.query(question) if follow_up else question
     where = {"docId": {"$in": sorted(scope)}} if scope else None
     vectors = store.similarity_search_with_score(query, k=limit, filter=where)
