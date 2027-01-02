@@ -84,6 +84,10 @@ export function MailSettings() {
           </div>
         )}
         <p className="break-all text-ink-muted">Posteingang · {status.inbox}</p>
+        <p className="text-ink-muted">
+          Beim Import von Anhängen wird der Mailtext einmal mitgespeichert.
+          Bei aktivierter Ordnersuche wird er als eigene Quelle indexiert.
+        </p>
         {config.routes.map((route, i) => {
           const w = route.workflow
           const edit = (values: Partial<Workflow>) => update(i, { ...route, workflow: { ...w, ...values } })

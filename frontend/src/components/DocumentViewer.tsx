@@ -10,6 +10,7 @@ const PdfPage = lazy(() => import('./PdfPage').then((module) => ({ default: modu
 
 interface DocumentViewerProps {
   document: DocumentItem
+  emailSource?: DocumentItem
   target: ViewerTarget | null
   onClose: () => void
   onToast: (title: string, description?: string) => void
@@ -57,7 +58,47 @@ function findHighlight(page: DocumentPage | undefined, snippet: string | undefin
   return bestScore >= 2 ? bestIndex : -1
 }
 
-export function DocumentViewer({ document, target, onClose, onToast }: DocumentViewerProps) {
+function EmailDetails({ source, showBody }: { source: DocumentItem; showBody: boolean }) {
+  const email = source.email
+  if (!email) return null
+  // The indexed text starts with transport metadata and the decoded message headers.
+  const bodyStart = email.From || email.Date || email.Subject || email.To || email.Cc ? 2 : 1
+  const fields = [
+    ['Absender', email.From || email.sender],
+    ['SMTP-Absender', email.From && email.From !== email.sender ? email.sender : undefined],
+    ['Betreff', email.Subject],
+    ['Gesendet', email.Date],
+    ['Empfangen', new Date(email.received).toLocaleString()],
+    ['Ursprünglicher Absender', email.originalSender],
+    ['Ursprünglicher Betreff', email.originalSubject],
+    ['Ursprüngliches Datum', email.originalDate],
+  ]
+  return (
+    <details className="mb-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink">
+      <summary className="cursor-pointer font-medium">{showBody ? 'Zugehörige E-Mail' : 'Nachrichtendetails'}</summary>
+      <dl className="mt-3 space-y-1.5">
+        {fields.map(([label, value]) => value && (
+          <div key={label} className="break-words">
+            <dt className="text-ink-muted">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {email.hasOriginal && (
+        <a className="mt-3 inline-block text-accent underline" download href={'/api/documents/' + source.id + '/original-email'}>
+          Originalnachricht (.eml) herunterladen
+        </a>
+      )}
+      {showBody && (
+        <div className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words border-t border-line pt-3 leading-relaxed">
+          {source.pageText.flatMap(page => page.paragraphs).slice(bodyStart).join('\n\n')}
+        </div>
+      )}
+    </details>
+  )
+}
+
+export function DocumentViewer({ document, emailSource, target, onClose, onToast }: DocumentViewerProps) {
   const pdfUrl = document.kind === 'PDF' ? document.fileUrl : undefined
   const [pdfPages, setPdfPages] = useState(0)
   const totalPages = pdfUrl ? pdfPages || document.pageText.length || 1 : document.pageText.length
@@ -136,6 +177,7 @@ export function DocumentViewer({ document, target, onClose, onToast }: DocumentV
       </div>
 
       <div ref={scrollRef} className="app-scroll min-h-0 flex-1 overflow-auto bg-canvas p-3">
+        {emailSource && <EmailDetails source={emailSource} showBody={document.id !== emailSource.id} />}
         {pdfUrl ? (
           <Suspense fallback={<p className="mt-8 text-center text-[11.5px] text-ink-faint">PDF wird geladen …</p>}>
             <PdfPage url={pdfUrl} page={page} zoom={zoom} onPageCount={setPdfPages} />

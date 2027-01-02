@@ -85,6 +85,10 @@ export function DocumentsPanel({
 
   const openDocument = viewer ? documents.find((document) => document.id === viewer.docId) ?? null : null
 
+  const emailSource = openDocument?.emailId
+    ? documents.find(item => item.email && item.emailId === openDocument.emailId)
+    : undefined
+
   return (
     <aside className="flex h-full min-h-0 w-full flex-col border-l border-line bg-raised">
       <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 pt-2">
@@ -106,7 +110,7 @@ export function DocumentsPanel({
 
       {activeTab === 'files' ? (
         openDocument && viewer ? (
-          <DocumentViewer document={openDocument} target={viewer} onClose={onCloseDocument} onToast={onToast} />
+          <DocumentViewer key={openDocument.id} document={openDocument} emailSource={emailSource} target={viewer} onClose={onCloseDocument} onToast={onToast} />
         ) : (
           <>
             <div className="shrink-0 space-y-2 border-b border-line p-2.5">

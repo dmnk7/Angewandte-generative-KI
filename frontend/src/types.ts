@@ -17,7 +17,23 @@ export interface Attachment {
   images: string[]
 }
 
+export interface EmailMetadata {
+  From?: string
+  To?: string
+  Cc?: string
+  sender: string
+  Subject?: string
+  Date?: string
+  originalSender?: string
+  originalSubject?: string
+  originalDate?: string
+  received: string
+  hasOriginal: boolean
+}
+
 export interface DocumentItem {
+  emailId?: string
+  email?: EmailMetadata
   id: string
   name: string
   kind: DocKind

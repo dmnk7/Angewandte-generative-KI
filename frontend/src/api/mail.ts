@@ -1,7 +1,7 @@
 export const steps = {
   storeOriginal: 'Original als EML sichern',
   attachments: 'Anhänge speichern',
-  includeBody: 'Nachrichtentext einbeziehen',
+  includeBody: 'Nachricht als Nachricht.txt ablegen (auch ohne Anhang)',
   extract: 'Dokumentinformationen extrahieren',
   classify: 'Dokumenttyp erkennen',
   autoAssign: 'Nach Dokumenttyp ablegen',
